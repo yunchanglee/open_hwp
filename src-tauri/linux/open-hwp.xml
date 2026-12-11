@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-hwp">
+    <comment>Hancom HWP Document</comment>
+    <comment xml:lang="ko">한컴 HWP 문서</comment>
+    <glob pattern="*.hwp"/>
+    <icon name="application-x-hwp"/>
+  </mime-type>
+  <mime-type type="application/vnd.hancom.hwpx">
+    <comment>Hancom HWPX (OWPML) Document</comment>
+    <comment xml:lang="ko">한컴 HWPX (OWPML) 문서</comment>
+    <sub-class-of type="application/zip"/>
+    <alias type="application/hwp+zip"/>
+    <glob pattern="*.hwpx"/>
+    <icon name="application-vnd.hancom.hwpx"/>
+  </mime-type>
+</mime-info>

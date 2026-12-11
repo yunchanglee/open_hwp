@@ -1,0 +1,44 @@
+{
+  "name": "open-hwp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cross-platform HWP/HWPX desktop viewer & editor powered by rhwp with runtime bundle auto-updates",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --port 1420",
+    "test": "vitest run",
+    "test:e2e": "playwright test tests/e2e",
+    "test:smoke": "playwright test tests/smoke/bundle-smoke.spec.ts",
+    "prepare:fonts": "node scripts/prepare-fonts.mjs",
+    "prepare:icons": "bash scripts/generate-icons.sh",
+    "prepare:bundle": "node scripts/build-rhwp-bundle.mjs --builtin",
+    "prepare:template": "node scripts/create-blank-template.mjs",
+    "prepare:all": "npm run prepare:icons && npm run prepare:fonts && npm run prepare:template && npm run prepare:bundle",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build"
+  },
+  "dependencies": {
+    "@rhwp/editor": "latest",
+    "@tauri-apps/api": "^2.2.0",
+    "@tauri-apps/plugin-dialog": "^2.2.0",
+    "@tauri-apps/plugin-notification": "^2.2.0",
+    "@tauri-apps/plugin-opener": "^2.2.0"
+  },
+  "devDependencies": {
+    "@fontsource/nanum-gothic-coding": "^5.2.0",
+    "@fontsource/nanum-myeongjo": "^5.2.0",
+    "@fontsource/noto-sans-kr": "^5.2.0",
+    "@playwright/test": "^1.50.0",
+    "@tauri-apps/cli": "^2.2.0",
+    "@types/node": "^26.6.12",
+    "fflate": "^0.8.2",
+    "jsdom": "^26.0.0",
+    "tar": "^7.4.3",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vitest": "^3.0.0"
+  }
+}

@@ -1,0 +1,77 @@
+name: Release Desktop App
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release-app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            platform: linux-x64
+          - os: windows-latest
+            platform: windows-x64
+
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: Install Linux Tauri & packaging dependencies
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev libgtk-3-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+            patchelf librsvg2-bin imagemagick rpm
+
+      - name: Install ImageMagick & librsvg (Windows)
+        if: matrix.os == 'windows-latest'
+        run: |
+          choco install imagemagick rsvg-convert -y
+
+      - name: Install npm dependencies & prepare assets/bundle
+        run: |
+          npm ci
+          npm run prepare:all
+
+      - name: Run unit tests
+        run: |
+          npm run build
+          npm test
+          cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Tauri application & upload release artifacts
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          OPEN_HWP_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/bundle-latest/bundle-manifest.json
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'Open HWP ${{ github.ref_name }}'
+          releaseBody: 'Cross-platform Open HWP desktop release (Linux & Windows).'
+          releaseDraft: true
+          prerelease: false

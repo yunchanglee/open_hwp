@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024" role="img" aria-label="HWP Document Icon">
+  <defs>
+    <linearGradient id="docSheet" x1="176" y1="88" x2="848" y2="936" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="100%" stop-color="#F1F5F9"/>
+    </linearGradient>
+    <linearGradient id="hwpBadge" x1="168" y1="596" x2="856" y2="836" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F4C81"/>
+      <stop offset="100%" stop-color="#1D6FA5"/>
+    </linearGradient>
+    <filter id="docShadow" x="10%" y="6%" width="80%" height="90%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#0F172A" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+
+  <!-- Document Base -->
+  <g filter="url(#docShadow)">
+    <path d="M244 88 H628 L832 292 V872 C832 907 803 936 768 936 H244 C209 936 180 907 180 872 V152 C180 117 209 88 244 88 Z" fill="url(#docSheet)" stroke="#CBD5E1" stroke-width="12"/>
+    <path d="M628 88 V236 C628 267 653 292 684 292 H832 Z" fill="#E2E8F0"/>
+  </g>
+
+  <!-- Minimal Document Text Lines + Small 'ㅎ' Emblem -->
+  <g fill="#94A3B8" opacity="0.72">
+    <rect x="276" y="246" width="220" height="30" rx="15" fill="#0F4C81" opacity="0.85"/>
+    <rect x="276" y="332" width="444" height="26" rx="13"/>
+    <rect x="276" y="394" width="444" height="26" rx="13"/>
+    <rect x="276" y="456" width="320" height="26" rx="13"/>
+  </g>
+
+  <!-- HWP Format Pill Badge -->
+  <rect x="148" y="592" width="728" height="224" rx="44" fill="url(#hwpBadge)"/>
+  <text x="512" y="752" text-anchor="middle" font-family="'Segoe UI', 'Noto Sans KR', 'Inter', Arial, sans-serif" font-size="146" font-weight="800" letter-spacing="14" fill="#FFFFFF">HWP</text>
+</svg>

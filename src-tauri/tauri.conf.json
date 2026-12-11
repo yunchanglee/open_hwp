@@ -1,0 +1,92 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Open HWP",
+  "version": "0.1.0",
+  "identifier": "com.openhwp.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Open HWP",
+        "width": 1280,
+        "height": 860,
+        "minWidth": 800,
+        "minHeight": 600,
+        "decorations": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["appimage", "deb", "rpm", "nsis", "msi"],
+    "category": "Productivity",
+    "shortDescription": "Cross-platform HWP/HWPX desktop viewer and editor",
+    "longDescription": "Open HWP is a lightweight local-first HWP/HWPX viewer and editor powered by rhwp with runtime bundle auto-updates.",
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/256x256.png",
+      "icons/512x512.png",
+      "icons/icon.ico"
+    ],
+    "resources": [
+      "resources/builtin-bundle/**/*",
+      "resources/fonts/**/*",
+      "resources/templates/**/*",
+      "resources/icons/**/*"
+    ],
+    "fileAssociations": [
+      {
+        "ext": ["hwp"],
+        "name": "Hancom HWP Document",
+        "description": "Hangul Word Processor Document (.hwp)",
+        "mimeType": "application/x-hwp",
+        "role": "Editor"
+      },
+      {
+        "ext": ["hwpx"],
+        "name": "Hancom HWPX Document",
+        "description": "OWPML Hangul Document (.hwpx)",
+        "mimeType": "application/vnd.hancom.hwpx",
+        "role": "Editor"
+      }
+    ],
+    "linux": {
+      "deb": {
+        "files": {
+          "/usr/share/mime/packages/open-hwp.xml": "linux/open-hwp.xml",
+          "/usr/share/icons/hicolor/scalable/apps/open-hwp.svg": "icons/icon.svg",
+          "/usr/share/icons/hicolor/scalable/mimetypes/application-x-hwp.svg": "resources/icons/application-x-hwp.svg",
+          "/usr/share/icons/hicolor/scalable/mimetypes/application-vnd.hancom.hwpx.svg": "resources/icons/application-vnd.hancom.hwpx.svg"
+        },
+        "postInstallScript": "linux/postinst.sh",
+        "postRemoveScript": "linux/postrm.sh"
+      },
+      "rpm": {
+        "files": {
+          "/usr/share/mime/packages/open-hwp.xml": "linux/open-hwp.xml",
+          "/usr/share/icons/hicolor/scalable/apps/open-hwp.svg": "icons/icon.svg",
+          "/usr/share/icons/hicolor/scalable/mimetypes/application-x-hwp.svg": "resources/icons/application-x-hwp.svg",
+          "/usr/share/icons/hicolor/scalable/mimetypes/application-vnd.hancom.hwpx.svg": "resources/icons/application-vnd.hancom.hwpx.svg"
+        },
+        "postInstallScript": "linux/postinst.sh",
+        "postRemoveScript": "linux/postrm.sh"
+      }
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "windows/hooks.nsh"
+      }
+    }
+  }
+}

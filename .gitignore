@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-bundle/
+src-tauri/target/
+src-tauri/gen/
+
+# Generated resources & binaries (built via npm run prepare:all)
+src-tauri/resources/builtin-bundle/
+src-tauri/resources/fonts/
+src-tauri/resources/templates/
+src-tauri/resources/icons/
+src-tauri/icons/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+
+# Test & coverage artifacts
+coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/

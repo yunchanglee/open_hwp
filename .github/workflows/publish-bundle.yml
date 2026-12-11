@@ -1,0 +1,87 @@
+name: Publish rhwp Runtime Bundle
+
+on:
+  schedule:
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Force bundle rebuild & publish even if version unchanged'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+jobs:
+  publish-bundle:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check upstream @rhwp/editor and studio revision
+        id: check
+        env:
+          FORCE_BUILD: ${{ github.event.inputs.force || 'false' }}
+        run: |
+          npm install @rhwp/editor@latest --no-save
+          RHWP_VER=$(node -e "console.log(require('./node_modules/@rhwp/editor/package.json').version)")
+          echo "rhwp_version=${RHWP_VER}" >> "$GITHUB_OUTPUT"
+
+          STUDIO_INDEX_HASH=$(curl -fsSL https://edwardkim.github.io/rhwp/index.html | sha256sum | cut -c1-12)
+          echo "studio_hash=${STUDIO_INDEX_HASH}" >> "$GITHUB_OUTPUT"
+
+          PREV_MANIFEST=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/bundle-latest/bundle-manifest.json" || true)
+          PREV_VER=$(echo "$PREV_MANIFEST" | node -e "const d=require('fs').readFileSync(0,'utf8').trim(); if(!d){process.exit(0);} try{console.log(JSON.parse(d).latest?.version||'');}catch{}" || true)
+          PREV_COMMIT=$(echo "$PREV_MANIFEST" | node -e "const d=require('fs').readFileSync(0,'utf8').trim(); if(!d){process.exit(0);} try{console.log(JSON.parse(d).latest?.sourceCommit||'');}catch{}" || true)
+
+          if [ "$FORCE_BUILD" = "true" ] || [ "$PREV_VER" != "$RHWP_VER" ] || [ "$PREV_COMMIT" != "pages-${STUDIO_INDEX_HASH}" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_publish=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Prepare fonts, blank template, and bundle archive
+        if: steps.check.outputs.should_publish == 'true'
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          npm run prepare:fonts
+          npm run prepare:template
+          node scripts/build-rhwp-bundle.mjs --builtin --archive dist-bundle
+
+      - name: Install Playwright Chromium & run smoke test
+        if: steps.check.outputs.should_publish == 'true'
+        run: |
+          npx playwright install chromium --with-deps
+          npx playwright test tests/smoke/bundle-smoke.spec.ts
+
+      - name: Publish versioned bundle release
+        if: steps.check.outputs.should_publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bundle-v${{ steps.check.outputs.rhwp_version }}
+          name: Runtime Bundle v${{ steps.check.outputs.rhwp_version }}
+          files: |
+            dist-bundle/rhwp-bundle-${{ steps.check.outputs.rhwp_version }}.tar.gz
+            dist-bundle/bundle-manifest.json
+
+      - name: Update bundle-latest release
+        if: steps.check.outputs.should_publish == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: bundle-latest
+          name: Runtime Bundle Latest (v${{ steps.check.outputs.rhwp_version }})
+          files: |
+            dist-bundle/rhwp-bundle-${{ steps.check.outputs.rhwp_version }}.tar.gz
+            dist-bundle/bundle-manifest.json
