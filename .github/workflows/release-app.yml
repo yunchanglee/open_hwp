@@ -50,8 +50,16 @@ jobs:
 
       - name: Install ImageMagick & librsvg (Windows)
         if: matrix.os == 'windows-latest'
+        shell: pwsh
         run: |
           choco install imagemagick rsvg-convert -y
+          $magickDirs = Get-ChildItem -Path "C:\Program Files" -Filter "ImageMagick*" -Directory -ErrorAction SilentlyContinue
+          foreach ($dir in $magickDirs) {
+            Add-Content -Path $env:GITHUB_PATH -Value $dir.FullName
+          }
+          if (Test-Path "C:\ProgramData\chocolatey\bin") {
+            Add-Content -Path $env:GITHUB_PATH -Value "C:\ProgramData\chocolatey\bin"
+          }
 
       - name: Install npm dependencies & prepare assets/bundle
         run: |
@@ -69,9 +77,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           OPEN_HWP_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/bundle-latest/bundle-manifest.json
+          NO_STRIP: '1'
         with:
           tagName: ${{ github.ref_name }}
           releaseName: 'Open HWP ${{ github.ref_name }}'
           releaseBody: 'Cross-platform Open HWP desktop release (Linux & Windows).'
           releaseDraft: true
           prerelease: false
+
+      - name: Package & upload Windows portable zip
+        if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP "open-hwp-portable"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "src-tauri/target/release/open-hwp.exe" -Destination $stage
+          Copy-Item "src-tauri/resources" -Destination (Join-Path $stage "resources") -Recurse
+          $zipPath = Join-Path $env:RUNNER_TEMP "Open HWP_${env:TAG_NAME}_x64-portable.zip"
+          Compress-Archive -Path "$stage\*" -DestinationPath $zipPath -Force
+          gh release upload $env:TAG_NAME $zipPath --clobber

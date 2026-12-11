@@ -10,10 +10,14 @@ export default defineConfig({
     viewport: { width: 1280, height: 860 },
     headless: true,
   },
-  webServer: {
-    command: 'npm run build && npx vite preview --host 127.0.0.1 --port 1420 --strictPort',
-    url: 'http://127.0.0.1:1420',
-    reuseExistingServer: true,
-    timeout: 60_000,
-  },
+  ...(process.env.PLAYWRIGHT_SKIP_WEBSERVER === '1'
+    ? {}
+    : {
+        webServer: {
+          command: 'npm run build && npx vite preview --host 127.0.0.1 --port 1420 --strictPort',
+          url: 'http://127.0.0.1:1420',
+          reuseExistingServer: true,
+          timeout: 60_000,
+        },
+      }),
 });

@@ -171,7 +171,9 @@ async function downloadStudioFromWeb(studioOrigin, targetDir) {
     }
     for (const m of text.matchAll(/['"`](rhwp_bg\.wasm)['"`]/g)) {
       const rel = m[1];
-      if (!discovered.has(rel)) {
+      // Only fetch root rhwp_bg.wasm if index/assets do not already reference a hashed assets/rhwp_bg-*.wasm
+      const hasAssetWasm = [...discovered].some((u) => /assets\/rhwp_bg.*\.wasm$/.test(u));
+      if (!hasAssetWasm && !discovered.has(rel)) {
         discovered.add(rel);
         queue.push(rel);
       }
@@ -196,6 +198,12 @@ async function downloadStudioFromWeb(studioOrigin, targetDir) {
         }
       })
     );
+  }
+
+  // Prune redundant unhashed root rhwp_bg.wasm if hashed assets/rhwp_bg-*.wasm is present
+  const hasAssetWasm = [...downloaded.keys()].some((u) => /assets\/rhwp_bg.*\.wasm$/.test(u));
+  if (hasAssetWasm && downloaded.has('rhwp_bg.wasm')) {
+    downloaded.delete('rhwp_bg.wasm');
   }
 
   for (const [relPath, buf] of downloaded.entries()) {

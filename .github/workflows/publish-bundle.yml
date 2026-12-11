@@ -62,6 +62,8 @@ jobs:
 
       - name: Install Playwright Chromium & run smoke test
         if: steps.check.outputs.should_publish == 'true'
+        env:
+          PLAYWRIGHT_SKIP_WEBSERVER: '1'
         run: |
           npx playwright install chromium --with-deps
           npx playwright test tests/smoke/bundle-smoke.spec.ts

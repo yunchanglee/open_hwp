@@ -85,6 +85,13 @@ test.beforeAll(async () => {
       const svg = await studio.getPageSvg(0);
       const hwpxBytes = await studio.exportHwpx();
       const hwpBytes = await studio.exportHwp();
+
+      const hwpReloadRes = await studio.loadFile(new Uint8Array(hwpBytes), 'smoke.hwp', {
+        skipUnsavedGuard: true,
+        suppressDialogs: true,
+      });
+      const hwpPages = await studio.pageCount();
+      const hwpSvg = await studio.getPageSvg(0);
       studio.destroy();
       return {
         readyMs,
@@ -93,6 +100,9 @@ test.beforeAll(async () => {
         svgHasRoot: typeof svg === 'string' && svg.includes('<svg'),
         hwpxLen: hwpxBytes.length,
         hwpLen: hwpBytes.length,
+        hwpReloadPageCount: hwpReloadRes.pageCount,
+        hwpPages,
+        hwpSvgHasRoot: typeof hwpSvg === 'string' && hwpSvg.includes('<svg'),
       };
     };
   </script>
@@ -183,5 +193,8 @@ test('rhwp bundle smoke test: ready <5s, blank.hwpx load/render, exportHwpx & ex
   expect(result.svgHasRoot).toBe(true);
   expect(result.hwpxLen).toBeGreaterThan(100);
   expect(result.hwpLen).toBeGreaterThan(100);
+  expect(result.hwpReloadPageCount).toBeGreaterThanOrEqual(1);
+  expect(result.hwpPages).toBeGreaterThanOrEqual(1);
+  expect(result.hwpSvgHasRoot).toBe(true);
   expect(pageErrors).toEqual([]);
 });
