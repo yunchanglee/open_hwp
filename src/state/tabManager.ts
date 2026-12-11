@@ -67,7 +67,7 @@ export class TabManager {
     this.fontsBaseUrl = options.fontsBaseUrl;
     this.ipc = options.ipc;
     this.adapterFactory = options.adapterFactory ?? (() => new RealRhwpAdapter());
-    this.mountTimeoutMs = options.mountTimeoutMs ?? 5000;
+    this.mountTimeoutMs = options.mountTimeoutMs ?? 15000;
     this.onChange = options.onChange;
     this.onDirtyStateChanged = options.onDirtyStateChanged;
     this.onStatusMessage = options.onStatusMessage;

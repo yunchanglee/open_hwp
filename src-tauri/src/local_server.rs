@@ -66,7 +66,7 @@ async fn serve_bundle_index(
         return forbidden();
     }
     let root = state.active_bundle_dir.read().await.clone();
-    serve_from_root(&root, "index.html").await
+    serve_from_root(&root, "index.html", true).await
 }
 
 async fn serve_bundle_file(
@@ -77,7 +77,8 @@ async fn serve_bundle_file(
         return forbidden();
     }
     let root = state.active_bundle_dir.read().await.clone();
-    serve_from_root(&root, &rel_path).await
+    let is_html_entry = rel_path.trim_start_matches("./") == "index.html";
+    serve_from_root(&root, &rel_path, is_html_entry).await
 }
 
 async fn serve_font_file(
@@ -87,7 +88,7 @@ async fn serve_font_file(
     if token != state.session_token {
         return forbidden();
     }
-    serve_from_root(&state.fonts_dir, &rel_path).await
+    serve_from_root(&state.fonts_dir, &rel_path, false).await
 }
 
 fn forbidden() -> Response {
@@ -112,7 +113,33 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     Some(clean)
 }
 
-async fn serve_from_root(root: &Path, raw_rel: &str) -> Response {
+const ORIGIN_BRIDGE_MARKER: &str = "data-oh-origin-bridge";
+const ORIGIN_BRIDGE_SCRIPT: &str = r#"<script data-oh-origin-bridge>(function(){try{if(window.__ohOriginBridgeInstalled)return;window.__ohOriginBridgeInstalled=true;var origAdd=window.addEventListener.bind(window);var origRemove=window.removeEventListener.bind(window);window.addEventListener=function(type,listener,options){if(type!=="message"||typeof listener!=="function"){return origAdd(type,listener,options);}var wrapped=listener.__ohMsgWrapped;if(!wrapped){wrapped=function(ev){if(ev&&ev.source===window.parent&&typeof ev.origin==="string"&&ev.origin.indexOf("http://")!==0&&ev.origin.indexOf("https://")!==0){var proxied=new Proxy(ev,{get:function(target,prop){if(prop==="origin")return window.location.origin;var val=target[prop];return typeof val==="function"?val.bind(target):val;}});return listener.call(this,proxied);}return listener.call(this,ev);};listener.__ohMsgWrapped=wrapped;}return origAdd(type,wrapped,options);};window.removeEventListener=function(type,listener,options){if(type==="message"&&listener&&listener.__ohMsgWrapped){return origRemove(type,listener.__ohMsgWrapped,options);}return origRemove(type,listener,options);};}catch(e){console.warn("[open-hwp-bootstrap] origin bridge failed",e);}})();</script>"#;
+
+fn inject_origin_bridge(html_bytes: Vec<u8>) -> Vec<u8> {
+    let Ok(html) = String::from_utf8(html_bytes.clone()) else {
+        return html_bytes;
+    };
+    if html.contains(ORIGIN_BRIDGE_MARKER) {
+        return html_bytes;
+    }
+    let lower = html.to_ascii_lowercase();
+    let Some(head_start) = lower.find("<head") else {
+        return html_bytes;
+    };
+    let Some(head_end_rel) = lower[head_start..].find('>') else {
+        return html_bytes;
+    };
+    let insert_pos = head_start + head_end_rel + 1;
+    let mut out = String::with_capacity(html.len() + ORIGIN_BRIDGE_SCRIPT.len() + 2);
+    out.push_str(&html[..insert_pos]);
+    out.push('\n');
+    out.push_str(ORIGIN_BRIDGE_SCRIPT);
+    out.push_str(&html[insert_pos..]);
+    out.into_bytes()
+}
+
+async fn serve_from_root(root: &Path, raw_rel: &str, inject_bridge: bool) -> Response {
     let Some(rel) = sanitize_relative_path(raw_rel) else {
         return forbidden();
     };
@@ -130,9 +157,13 @@ async fn serve_from_root(root: &Path, raw_rel: &str) -> Response {
         return forbidden();
     }
 
-    let Ok(bytes) = tokio::fs::read(&canon_file).await else {
+    let Ok(mut bytes) = tokio::fs::read(&canon_file).await else {
         return (StatusCode::NOT_FOUND, "Not Found").into_response();
     };
+
+    if inject_bridge {
+        bytes = inject_origin_bridge(bytes);
+    }
 
     let mime = mime_for_path(&canon_file);
     let mut res = Response::new(Body::from(bytes));
@@ -303,5 +334,21 @@ mod tests {
         assert_eq!(res.status(), StatusCode::OK);
         let body = res.into_body().collect().await.unwrap().to_bytes();
         assert_eq!(&body[..], b"<html>v2</html>");
+    }
+
+    #[test]
+    fn test_inject_origin_bridge_only_after_head_and_idempotent() {
+        let minimal = b"<html>plain</html>".to_vec();
+        assert_eq!(inject_origin_bridge(minimal.clone()), minimal);
+
+        let full = b"<!DOCTYPE html><html><head><script type=\"module\" src=\"./assets/index.js\"></script></head><body></body></html>".to_vec();
+        let injected = String::from_utf8(inject_origin_bridge(full)).unwrap();
+        let bridge_idx = injected.find(ORIGIN_BRIDGE_MARKER).unwrap();
+        let module_idx = injected.find("type=\"module\"").unwrap();
+        assert!(bridge_idx < module_idx);
+
+        // Idempotent when already present
+        let second = inject_origin_bridge(injected.as_bytes().to_vec());
+        assert_eq!(second, injected.as_bytes());
     }
 }

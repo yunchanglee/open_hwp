@@ -68,8 +68,8 @@ export class RealRhwpAdapter implements RhwpAdapter {
           toolbar: true,
           statusbar: false,
         },
-        handshakeTimeoutMs: Math.min(options.timeoutMs, 3000),
-        requestTimeoutMs: Math.max(options.timeoutMs, 15000),
+        handshakeTimeoutMs: Math.min(options.timeoutMs, 8000),
+        requestTimeoutMs: Math.max(options.timeoutMs, 20000),
       });
 
       const editor = await Promise.race([studioPromise, timeoutPromise, bootErrorPromise]);
