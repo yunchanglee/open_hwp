@@ -92,6 +92,11 @@ async fn save_settings(
     Ok(settings)
 }
 
+#[tauri::command]
+fn print_webview(webview: tauri::WebviewWindow) -> Result<(), String> {
+    webview.print().map_err(|e| format!("Print failed: {}", e))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tracing_subscriber::fmt()
@@ -218,6 +223,7 @@ pub fn run() {
             check_shell_update,
             install_shell_update,
             restart_app,
+            print_webview,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open HWP");

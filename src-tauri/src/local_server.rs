@@ -66,7 +66,7 @@ async fn serve_bundle_index(
         return forbidden();
     }
     let root = state.active_bundle_dir.read().await.clone();
-    serve_from_root(&root, "index.html", true).await
+    serve_from_root(&root, "index.html", HtmlBridgeMode::Index).await
 }
 
 async fn serve_bundle_file(
@@ -77,8 +77,15 @@ async fn serve_bundle_file(
         return forbidden();
     }
     let root = state.active_bundle_dir.read().await.clone();
-    let is_html_entry = rel_path.trim_start_matches("./") == "index.html";
-    serve_from_root(&root, &rel_path, is_html_entry).await
+    let trimmed = rel_path.trim_start_matches("./");
+    let mode = if trimmed == "index.html" {
+        HtmlBridgeMode::Index
+    } else if trimmed == "print.html" {
+        HtmlBridgeMode::Print
+    } else {
+        HtmlBridgeMode::None
+    };
+    serve_from_root(&root, &rel_path, mode).await
 }
 
 async fn serve_font_file(
@@ -88,7 +95,7 @@ async fn serve_font_file(
     if token != state.session_token {
         return forbidden();
     }
-    serve_from_root(&state.fonts_dir, &rel_path, false).await
+    serve_from_root(&state.fonts_dir, &rel_path, HtmlBridgeMode::None).await
 }
 
 fn forbidden() -> Response {
@@ -113,14 +120,27 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     Some(clean)
 }
 
-const ORIGIN_BRIDGE_MARKER: &str = "data-oh-origin-bridge";
-const ORIGIN_BRIDGE_SCRIPT: &str = r#"<script data-oh-origin-bridge>(function(){try{if(window.__ohOriginBridgeInstalled)return;window.__ohOriginBridgeInstalled=true;var origAdd=window.addEventListener.bind(window);var origRemove=window.removeEventListener.bind(window);window.addEventListener=function(type,listener,options){if(type!=="message"||typeof listener!=="function"){return origAdd(type,listener,options);}var wrapped=listener.__ohMsgWrapped;if(!wrapped){wrapped=function(ev){if(ev&&ev.source===window.parent&&typeof ev.origin==="string"&&ev.origin.indexOf("http://")!==0&&ev.origin.indexOf("https://")!==0){var proxied=new Proxy(ev,{get:function(target,prop){if(prop==="origin")return window.location.origin;var val=target[prop];return typeof val==="function"?val.bind(target):val;}});return listener.call(this,proxied);}return listener.call(this,ev);};listener.__ohMsgWrapped=wrapped;}return origAdd(type,wrapped,options);};window.removeEventListener=function(type,listener,options){if(type==="message"&&listener&&listener.__ohMsgWrapped){return origRemove(type,listener.__ohMsgWrapped,options);}return origRemove(type,listener,options);};}catch(e){console.warn("[open-hwp-bootstrap] origin bridge failed",e);}})();</script>"#;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HtmlBridgeMode {
+    None,
+    Index,
+    Print,
+}
 
-fn inject_origin_bridge(html_bytes: Vec<u8>) -> Vec<u8> {
+const ORIGIN_BRIDGE_MARKER: &str = "data-oh-origin-bridge";
+const ORIGIN_BRIDGE_SCRIPT: &str = r#"<script data-oh-origin-bridge>(function(){try{if(window.__ohOriginBridgeInstalled)return;window.__ohOriginBridgeInstalled=true;var origAdd=window.addEventListener.bind(window);var origRemove=window.removeEventListener.bind(window);window.addEventListener=function(type,listener,options){if(type!=="message"||typeof listener!=="function"){return origAdd(type,listener,options);}var wrapped=listener.__ohMsgWrapped;if(!wrapped){wrapped=function(ev){if(ev&&ev.source===window.parent&&typeof ev.origin==="string"&&ev.origin.indexOf("http://")!==0&&ev.origin.indexOf("https://")!==0){var proxied=new Proxy(ev,{get:function(target,prop){if(prop==="origin")return window.location.origin;var val=target[prop];return typeof val==="function"?val.bind(target):val;}});return listener.call(this,proxied);}return listener.call(this,ev);};listener.__ohMsgWrapped=wrapped;}return origAdd(type,wrapped,options);};window.removeEventListener=function(type,listener,options){if(type==="message"&&listener&&listener.__ohMsgWrapped){return origRemove(type,listener.__ohMsgWrapped,options);}return origRemove(type,listener,options);};var origOpen=window.open?window.open.bind(window):null;window.open=function(url,target,features){try{var resolved=url?new URL(String(url),document.baseURI):null;if(resolved&&resolved.origin===window.location.origin&&/print\.html(?:$|\?)/.test(resolved.pathname)){var prev=document.getElementById("oh-print-preview-overlay");if(prev)prev.remove();var overlay=document.createElement("div");overlay.id="oh-print-preview-overlay";overlay.setAttribute("role","dialog");overlay.setAttribute("aria-modal","true");overlay.style.cssText="position:fixed;inset:0;z-index:999999;background:#e5e7eb;display:flex;";var frame=document.createElement("iframe");frame.id="oh-print-preview-frame";frame.style.cssText="width:100%;height:100%;border:none;flex:1;background:#ffffff;";frame.src=resolved.href;overlay.appendChild(frame);document.body.appendChild(overlay);var isClosed=false;var escHandler=function(ev){if(ev&&ev.key==="Escape")closePreview();};var closePreview=function(){if(isClosed)return;isClosed=true;window.removeEventListener("keydown",escHandler,true);if(overlay.parentNode)overlay.parentNode.removeChild(overlay);};window.addEventListener("keydown",escHandler,true);return new Proxy({},{get:function(_t,prop){if(prop==="closed")return isClosed||!overlay.isConnected;if(prop==="close")return closePreview;if(prop==="addEventListener"){return function(type,fn,opts){if(type==="load")return frame.addEventListener(type,fn,opts);if(frame.contentWindow)return frame.contentWindow.addEventListener(type,fn,opts);};}if(prop==="removeEventListener"){return function(type,fn,opts){if(type==="load")return frame.removeEventListener(type,fn,opts);if(frame.contentWindow)return frame.contentWindow.removeEventListener(type,fn,opts);};}var cw=frame.contentWindow;if(!cw)return undefined;var val=cw[prop];return typeof val==="function"?val.bind(cw):val;}});}}catch(e){console.warn("[open-hwp-bootstrap] print preview bridge failed",e);}return origOpen?origOpen(url,target,features):null;};}catch(e){console.warn("[open-hwp-bootstrap] origin bridge failed",e);}})();</script>"#;
+
+const PRINT_BRIDGE_MARKER: &str = "data-oh-print-bridge";
+const PRINT_BRIDGE_SCRIPT: &str = r#"<script data-oh-print-bridge>(function(){try{if(window.__ohPrintBridgeInstalled)return;window.__ohPrintBridgeInstalled=true;var origPrint=window.print?window.print.bind(window):null;window.print=function(){try{if(window.top&&window.top!==window){var styles=Array.prototype.map.call(document.querySelectorAll("style"),function(el){return el.outerHTML;}).join("\n");var pages=Array.prototype.map.call(document.querySelectorAll(".page"),function(el){return el.outerHTML;}).join("\n");if(pages){window.top.postMessage({type:"open-hwp:print-html",title:document.title||"Open HWP",stylesHtml:styles,pagesHtml:pages},"*");return;}}}catch(e){console.warn("[open-hwp-print] forward failed",e);}if(origPrint)origPrint();};}catch(e){console.warn("[open-hwp-print] bridge init failed",e);}})();</script>"#;
+
+const UI_SCALE_MARKER: &str = "data-oh-ui-scale";
+const UI_SCALE_STYLE: &str = r#"<style data-oh-ui-scale>:root{--font-size-xs:12px !important;--font-size-sm:13px !important;--font-size-base:14px !important;--font-size-md:15px !important;--font-size-lg:16px !important;--font-size-xl:18px !important;}#icon-toolbar .tb-btn{min-width:54px !important;padding-inline:7px !important;gap:3px !important;}#icon-toolbar .tb-label{font-size:12px !important;line-height:1.25 !important;}#style-bar{font-size:13.5px !important;min-height:36px !important;}#style-bar select,#style-bar input,#style-bar button,#menu-bar,.menu-dropdown,.ctx-menu,.dropdown-menu{font-size:13.5px !important;}</style>"#;
+
+fn inject_after_head(html_bytes: Vec<u8>, marker: &str, script: &str) -> Vec<u8> {
     let Ok(html) = String::from_utf8(html_bytes.clone()) else {
         return html_bytes;
     };
-    if html.contains(ORIGIN_BRIDGE_MARKER) {
+    if html.contains(marker) {
         return html_bytes;
     }
     let lower = html.to_ascii_lowercase();
@@ -131,15 +151,44 @@ fn inject_origin_bridge(html_bytes: Vec<u8>) -> Vec<u8> {
         return html_bytes;
     };
     let insert_pos = head_start + head_end_rel + 1;
-    let mut out = String::with_capacity(html.len() + ORIGIN_BRIDGE_SCRIPT.len() + 2);
+    let mut out = String::with_capacity(html.len() + script.len() + 2);
     out.push_str(&html[..insert_pos]);
     out.push('\n');
-    out.push_str(ORIGIN_BRIDGE_SCRIPT);
+    out.push_str(script);
     out.push_str(&html[insert_pos..]);
     out.into_bytes()
 }
 
-async fn serve_from_root(root: &Path, raw_rel: &str, inject_bridge: bool) -> Response {
+fn inject_before_head_close(html_bytes: Vec<u8>, marker: &str, snippet: &str) -> Vec<u8> {
+    let Ok(html) = String::from_utf8(html_bytes.clone()) else {
+        return html_bytes;
+    };
+    if html.contains(marker) {
+        return html_bytes;
+    }
+    let lower = html.to_ascii_lowercase();
+    let Some(head_close) = lower.find("</head>") else {
+        return inject_after_head(html_bytes, marker, snippet);
+    };
+    let mut out = String::with_capacity(html.len() + snippet.len() + 2);
+    out.push_str(&html[..head_close]);
+    out.push('\n');
+    out.push_str(snippet);
+    out.push('\n');
+    out.push_str(&html[head_close..]);
+    out.into_bytes()
+}
+
+fn inject_origin_bridge(html_bytes: Vec<u8>) -> Vec<u8> {
+    let with_bridge = inject_after_head(html_bytes, ORIGIN_BRIDGE_MARKER, ORIGIN_BRIDGE_SCRIPT);
+    inject_before_head_close(with_bridge, UI_SCALE_MARKER, UI_SCALE_STYLE)
+}
+
+fn inject_print_bridge(html_bytes: Vec<u8>) -> Vec<u8> {
+    inject_after_head(html_bytes, PRINT_BRIDGE_MARKER, PRINT_BRIDGE_SCRIPT)
+}
+
+async fn serve_from_root(root: &Path, raw_rel: &str, bridge_mode: HtmlBridgeMode) -> Response {
     let Some(rel) = sanitize_relative_path(raw_rel) else {
         return forbidden();
     };
@@ -161,8 +210,10 @@ async fn serve_from_root(root: &Path, raw_rel: &str, inject_bridge: bool) -> Res
         return (StatusCode::NOT_FOUND, "Not Found").into_response();
     };
 
-    if inject_bridge {
-        bytes = inject_origin_bridge(bytes);
+    match bridge_mode {
+        HtmlBridgeMode::Index => bytes = inject_origin_bridge(bytes),
+        HtmlBridgeMode::Print => bytes = inject_print_bridge(bytes),
+        HtmlBridgeMode::None => {}
     }
 
     let mime = mime_for_path(&canon_file);
@@ -345,10 +396,22 @@ mod tests {
         let injected = String::from_utf8(inject_origin_bridge(full)).unwrap();
         let bridge_idx = injected.find(ORIGIN_BRIDGE_MARKER).unwrap();
         let module_idx = injected.find("type=\"module\"").unwrap();
+        let scale_idx = injected.find(UI_SCALE_MARKER).unwrap();
         assert!(bridge_idx < module_idx);
+        assert!(module_idx < scale_idx);
 
         // Idempotent when already present
         let second = inject_origin_bridge(injected.as_bytes().to_vec());
         assert_eq!(second, injected.as_bytes());
+
+        // Print surface bridge injected into print.html
+        let print_html =
+            b"<!doctype html><html><head><title>Print</title></head><body></body></html>".to_vec();
+        let print_injected = String::from_utf8(inject_print_bridge(print_html)).unwrap();
+        assert!(print_injected.contains(PRINT_BRIDGE_MARKER));
+        assert_eq!(
+            inject_print_bridge(print_injected.as_bytes().to_vec()),
+            print_injected.as_bytes()
+        );
     }
 }

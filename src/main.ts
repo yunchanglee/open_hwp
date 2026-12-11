@@ -614,9 +614,49 @@ async function bootstrap(): Promise<void> {
     }
   });
 
+  const bundleOrigin = new URL(info.bundleUrl).origin;
+  const printHost = document.createElement('div');
+  printHost.id = 'oh-print-host';
+  printHost.className = 'print-host';
+  document.body.appendChild(printHost);
+
+  async function renderAndPrintDocument(title: string, stylesHtml: string, pagesHtml: string): Promise<void> {
+    const parser = new DOMParser();
+    const parsedStyles = parser.parseFromString(`<html><head>${stylesHtml}</head></html>`, 'text/html');
+    const parsedPages = parser.parseFromString(`<html><body>${pagesHtml}</body></html>`, 'text/html');
+
+    printHost.innerHTML = '';
+    parsedStyles.querySelectorAll('style').forEach((styleEl) => {
+      printHost.appendChild(document.importNode(styleEl, true));
+    });
+    parsedPages.querySelectorAll('.page').forEach((pageEl) => {
+      printHost.appendChild(document.importNode(pageEl, true));
+    });
+
+    const prevTitle = document.title;
+    if (title) document.title = title;
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+    try {
+      await invoke('print_webview');
+    } catch {
+      window.print();
+    } finally {
+      document.title = prevTitle;
+    }
+  }
+
   window.addEventListener('message', (ev) => {
-    if (ev.data && typeof ev.data === 'object' && ev.data.type === 'open-hwp:shortcut') {
+    if (!ev.data || typeof ev.data !== 'object') return;
+    if (ev.data.type === 'open-hwp:shortcut') {
       dispatchShortcutKey(String(ev.data.key || ''), Boolean(ev.data.shiftKey));
+    } else if (ev.data.type === 'open-hwp:print-html' && ev.origin === bundleOrigin) {
+      void renderAndPrintDocument(
+        String(ev.data.title || ''),
+        String(ev.data.stylesHtml || ''),
+        String(ev.data.pagesHtml || '')
+      );
     }
   });
 

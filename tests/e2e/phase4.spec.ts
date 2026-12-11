@@ -7,6 +7,13 @@ const ROOT_DIR = resolve(process.cwd());
 const BUNDLE_DIR = join(ROOT_DIR, 'src-tauri/resources/builtin-bundle');
 const FONTS_DIR = join(ROOT_DIR, 'src-tauri/resources/fonts');
 const BLANK_HWPX_PATH = join(ROOT_DIR, 'src-tauri/resources/templates/blank.hwpx');
+const LOCAL_SERVER_RS = readFileSync(join(ROOT_DIR, 'src-tauri/src/local_server.rs'), 'utf8');
+const ORIGIN_BRIDGE_SCRIPT =
+  LOCAL_SERVER_RS.match(/const ORIGIN_BRIDGE_SCRIPT: &str = r#"(.*?)"#;/s)?.[1] ?? '';
+const UI_SCALE_STYLE =
+  LOCAL_SERVER_RS.match(/const UI_SCALE_STYLE: &str = r#"(.*?)"#;/s)?.[1] ?? '';
+const PRINT_BRIDGE_SCRIPT =
+  LOCAL_SERVER_RS.match(/const PRINT_BRIDGE_SCRIPT: &str = r#"(.*?)"#;/s)?.[1] ?? '';
 const TEST_TOKEN = 'e2e-phase4-token';
 
 const MIME_MAP: Record<string, string> = {
@@ -60,7 +67,17 @@ test.beforeAll(async () => {
 
     try {
       const fp = join(baseDir, relPath);
-      const bytes = readFileSync(fp);
+      let bytes = readFileSync(fp);
+      const cleanRel = relPath.replace(/^\.\//, '');
+      if (cleanRel === 'index.html' && ORIGIN_BRIDGE_SCRIPT) {
+        let html = bytes.toString('utf8').replace('<head>', `<head>\n${ORIGIN_BRIDGE_SCRIPT}`);
+        if (UI_SCALE_STYLE) {
+          html = html.replace('</head>', `${UI_SCALE_STYLE}\n</head>`);
+        }
+        bytes = Buffer.from(html);
+      } else if (cleanRel === 'print.html' && PRINT_BRIDGE_SCRIPT) {
+        bytes = Buffer.from(bytes.toString('utf8').replace('<head>', `<head>\n${PRINT_BRIDGE_SCRIPT}`));
+      }
       res.writeHead(200, {
         'Content-Type': MIME_MAP[extname(fp).toLowerCase()] || 'application/octet-stream',
         'Cache-Control': 'no-store',
@@ -119,6 +136,7 @@ async function installPhase4TauriMock(
       const w = window as unknown as Record<string, unknown>;
       w.__PHASE4_SAVED_SESSIONS__ = [];
       w.__PHASE4_INSTALL_CALLS__ = 0;
+      w.__PHASE4_PRINT_CALLS__ = 0;
 
       const emitEvent = (eventName: string, payload: unknown) => {
         const map = listeners.get(eventName);
@@ -230,6 +248,9 @@ async function installPhase4TauriMock(
             case 'plugin:window|listen':
               return 0;
             case 'plugin:window|set_title':
+              return null;
+            case 'print_webview':
+              w.__PHASE4_PRINT_CALLS__ = Number(w.__PHASE4_PRINT_CALLS__) + 1;
               return null;
             default:
               return null;
@@ -482,4 +503,63 @@ test('Phase 4 E2E 5: SettingsModal Shell install with Dirty tab shows UnsavedMod
     () => (window as unknown as { __PHASE4_INSTALL_CALLS__: number }).__PHASE4_INSTALL_CALLS__
   );
   expect(installCalls).toBe(0);
+});
+
+test('Phase 4 E2E 6: In-app Print Preview (without popup block) and native print_webview bridge', async ({
+  page,
+}) => {
+  await installPhase4TauriMock(page);
+  const dialogs: string[] = [];
+  page.on('dialog', async (d) => {
+    dialogs.push(d.message());
+    await d.dismiss();
+  });
+
+  await page.goto('/');
+  await page.locator('.tab-add').click();
+  await expect(page.locator('.editor-loading-overlay:not(.hidden)')).toHaveCount(0, {
+    timeout: 15_000,
+  });
+
+  // Verify human-friendly UI font scaling applied in both Shell tabs and rhwp toolbar
+  const tabFontPx = await page
+    .locator('.tab-item')
+    .first()
+    .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(tabFontPx).toBeGreaterThanOrEqual(13.5);
+
+  const studioFrame = page.frameLocator('.editor-pane.active iframe');
+  const toolbarLabelPx = await studioFrame
+    .locator('#icon-toolbar .tb-label')
+    .first()
+    .evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  expect(toolbarLabelPx).toBeGreaterThanOrEqual(12);
+
+  // Trigger Print via Ctrl+P (shell shortcut -> rhwp file:print -> window.open print.html polyfill)
+  await page.keyboard.press('Control+p');
+
+  const previewOverlay = studioFrame.locator('#oh-print-preview-overlay');
+  await expect(previewOverlay).toBeVisible({ timeout: 10_000 });
+
+  const previewFrame = studioFrame.frameLocator('#oh-print-preview-frame');
+  await expect(previewFrame.locator('#print-btn')).toBeVisible({ timeout: 10_000 });
+  await expect(previewFrame.locator('.page svg')).toHaveCount(1, { timeout: 10_000 });
+
+  // Clicking print inside preview dispatches open-hwp:print-html -> #oh-print-host + print_webview
+  await previewFrame.locator('#print-btn').click();
+  await expect(page.locator('#oh-print-host .page svg')).toHaveCount(1, { timeout: 10_000 });
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(
+          () => (window as unknown as { __PHASE4_PRINT_CALLS__: number }).__PHASE4_PRINT_CALLS__
+        ),
+      { timeout: 5_000 }
+    )
+    .toBe(1);
+
+  // Closing preview removes overlay cleanly; zero popup-blocked dialogs occurred
+  await previewFrame.locator('#close-btn').click();
+  await expect(previewOverlay).toHaveCount(0);
+  expect(dialogs).toEqual([]);
 });
