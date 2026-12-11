@@ -69,6 +69,8 @@ export class WelcomeView {
           </div>
           <div class="recent-list" data-testid="welcome-recent-list"></div>
         </div>
+
+        <p class="welcome-copyright" data-testid="welcome-copyright">Copyright. 2026 (주)키텍 Co., Ltd.</p>
       </div>
     `;
 

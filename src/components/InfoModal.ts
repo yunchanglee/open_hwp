@@ -47,8 +47,11 @@ export class InfoModal {
             <div class="info-box-v">v${info.bundleVersion} (${info.bundleSource})</div>
           </div>
         </div>
-        <p style="font-size:12px;color:var(--oh-text-muted);line-height:1.5;">
+        <p style="font-size:13px;color:var(--oh-text-muted);line-height:1.55;">
           모든 문서는 외부 서버로 전송되지 않고 로컬 PC 내부에서만 처리됩니다.
+        </p>
+        <p data-testid="about-copyright" style="font-size:13px;font-weight:500;color:var(--oh-text-secondary);">
+          Copyright. 2026 (주)키텍 Co., Ltd.
         </p>
         <div style="display:flex;justify-content:flex-end;">
           <button type="button" class="btn btn-primary" data-testid="info-close-btn">닫기</button>
@@ -67,6 +70,7 @@ export class InfoModal {
           <button type="button" class="modal-close-x" data-testid="info-close-btn" aria-label="닫기">✕</button>
         </div>
         <pre class="license-pre">1. Open HWP Desktop Shell
+   Copyright. 2026 (주)키텍 Co., Ltd.
    License: MIT License
 
 2. edwardkim/rhwp (@rhwp/editor · rhwp-studio)

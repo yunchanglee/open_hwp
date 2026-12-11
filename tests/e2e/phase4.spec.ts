@@ -516,6 +516,17 @@ test('Phase 4 E2E 6: In-app Print Preview (without popup block) and native print
   });
 
   await page.goto('/');
+  await expect(page.getByTestId('welcome-copyright')).toContainText('Copyright. 2026 (주)키텍 Co., Ltd.');
+
+  // Verify About modal copyright notice via Help -> About menu action
+  await page.evaluate(() => {
+    const emit = (window as unknown as { __EMIT_TAURI_EVENT__: (n: string, p: unknown) => void })
+      .__EMIT_TAURI_EVENT__;
+    emit('native-menu-action', { action: 'help:about' });
+  });
+  await expect(page.getByTestId('about-copyright')).toContainText('Copyright. 2026 (주)키텍 Co., Ltd.');
+  await page.getByTestId('info-close-btn').click();
+
   await page.locator('.tab-add').click();
   await expect(page.locator('.editor-loading-overlay:not(.hidden)')).toHaveCount(0, {
     timeout: 15_000,

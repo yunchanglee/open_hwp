@@ -707,6 +707,13 @@ body,
   flex-shrink: 0;
 }
 
+.welcome-copyright {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--oh-text-muted);
+  text-align: center;
+}
+
 /* ===== StatusBar (24px) ===== */
 .status-bar {
   height: var(--oh-statusbar-height);
