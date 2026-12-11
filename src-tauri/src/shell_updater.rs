@@ -7,7 +7,7 @@ use url::Url;
 
 const COMPILE_SHELL_UPDATER_URL: Option<&str> = option_env!("OPEN_HWP_SHELL_UPDATER_URL");
 const COMPILE_SHELL_RELEASES_URL: Option<&str> = option_env!("OPEN_HWP_SHELL_RELEASES_URL");
-const DEFAULT_SHELL_RELEASES_PAGE: &str = "https://github.com/openhwp/open_hwp/releases/latest";
+const DEFAULT_SHELL_RELEASES_PAGE: &str = "https://github.com/yunchanglee/open_hwp/releases/latest";
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -269,7 +269,7 @@ mod tests {
     #[test]
     fn test_parse_override_endpoint_security() {
         assert!(parse_override_endpoint(
-            "https://github.com/openhwp/open_hwp/releases/latest/download/latest.json",
+            "https://github.com/yunchanglee/open_hwp/releases/latest/download/latest.json",
         )
         .is_ok());
 

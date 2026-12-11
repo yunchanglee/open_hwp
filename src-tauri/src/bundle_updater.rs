@@ -17,7 +17,7 @@ use url::Url;
 
 const DEFAULT_MANIFEST_URL: &str = match option_env!("OPEN_HWP_MANIFEST_URL") {
     Some(v) => v,
-    None => "https://github.com/<GITHUB_OWNER>/open_hwp/releases/download/bundle-latest/bundle-manifest.json",
+    None => "https://github.com/yunchanglee/open_hwp/releases/download/bundle-latest/bundle-manifest.json",
 };
 
 const ALLOWED_HOSTS: &[&str] = &[

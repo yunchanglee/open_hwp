@@ -92,9 +92,9 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk3NTIzOUQ2RTQxQTMyN0YKUldSL01ocmsxamxTbDluWkdOdmJMbU5HRE9KMWNxUGlDSTEyRzNEUnJFaDl3dE1tSmVwc1o1bDQK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDVBNjlFMTlEMEExOUJCOEMKUldTTXV4a0tuZUZwV2tzdnF1UTc4ZFh1eEwxb0diUktsTU1PMEZwZk9DemlpS2F6N0w5QnFyMmEK",
       "endpoints": [
-        "https://github.com/openhwp/open_hwp/releases/latest/download/latest.json"
+        "https://github.com/yunchanglee/open_hwp/releases/latest/download/latest.json"
       ]
     }
   }
