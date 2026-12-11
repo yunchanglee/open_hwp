@@ -1,8 +1,41 @@
+export type ThemeMode = 'system' | 'light' | 'dark';
+
 export interface AppSettings {
   autoUpdate: boolean;
   checkIntervalHours: number;
   notifyMode: 'banner_and_os' | 'banner_only' | string;
   channel: 'stable' | 'beta' | string;
+  themeMode?: ThemeMode | string;
+  restoreSession?: boolean;
+}
+
+export interface SessionState {
+  openFiles: string[];
+  activeFile: string | null;
+}
+
+export interface ShellUpdateInfo {
+  available: boolean;
+  checkFailed?: boolean;
+  currentVersion: string;
+  version?: string;
+  notes?: string;
+  releasePageUrl?: string;
+  message: string;
+}
+
+export type ShellUpdateBackendState =
+  | 'Checking'
+  | 'Downloading'
+  | 'Installing'
+  | 'ReadyToRestart'
+  | 'Failed';
+
+export interface ShellUpdateStatusEvent {
+  state: ShellUpdateBackendState;
+  version?: string;
+  progress?: number;
+  error?: string;
 }
 
 export interface RecentFileEntry {

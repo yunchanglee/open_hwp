@@ -18,7 +18,9 @@ import { TabBar } from './components/TabBar';
 import { UnsavedModal } from './components/UnsavedModal';
 import { UpdateBanner } from './components/UpdateBanner';
 import { WelcomeView } from './components/WelcomeView';
+import { buildCleanSessionSnapshot, normalizeAppSettings } from './state/sessionHelper';
 import { TabManager } from './state/tabManager';
+import { ThemeManager } from './state/themeManager';
 import { UpdateController } from './state/updateController';
 import type {
   AppSettings,
@@ -28,6 +30,9 @@ import type {
   MenuActionPayload,
   OsOpenFilesPayload,
   RecentFileEntry,
+  SessionState,
+  ShellUpdateInfo,
+  ShellUpdateStatusEvent,
   UpdateCheckResult,
 } from './types/ipc';
 
@@ -54,10 +59,12 @@ async function bootstrap(): Promise<void> {
   const statusBarMount = document.getElementById('status-bar-mount')!;
 
   const info: BootstrapInfo = await invoke<BootstrapInfo>('get_bootstrap_info');
-  let currentSettings: AppSettings = { ...info.settings };
+  let currentSettings: AppSettings = normalizeAppSettings(info.settings);
+  const themeManager = new ThemeManager(currentSettings.themeMode);
   let recentFiles: RecentFileEntry[] = await invoke<RecentFileEntry[]>('get_recent_files');
   let statusNotice: string | null = null;
   let statusNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let sessionSyncEnabled = false;
 
   const setTransientStatus = (msg: string) => {
     statusNotice = msg;
@@ -98,16 +105,87 @@ async function bootstrap(): Promise<void> {
         renderAll();
       },
     },
-    onChange: () => renderAll(),
+    onChange: () => {
+      renderAll();
+      scheduleSessionPersist();
+    },
     onDirtyStateChanged: (hasDirty) => updateController?.onDirtyStateChanged(hasDirty),
     onStatusMessage: (msg) => setTransientStatus(msg),
   });
+
+  const confirmDirtyBeforeShellInstall = async (): Promise<boolean> => {
+    const dirtyTabs = tabManager.getDirtyTabs();
+    if (dirtyTabs.length === 0) return true;
+    const action = await unsavedModal.prompt(dirtyTabs, true);
+    if (action === 'cancel') return false;
+    if (action === 'save') {
+      return tabManager.saveAllDirtyTabs();
+    }
+    return true;
+  };
+
+  let shellUpdateInFlight = false;
+  const runInstallShellUpdate = async (): Promise<string> => {
+    if (shellUpdateInFlight) {
+      return '앱 본체 업데이트가 이미 진행 중입니다.';
+    }
+    const okToInstall = await confirmDirtyBeforeShellInstall();
+    if (!okToInstall) {
+      return '미저장 문서 보호를 위해 앱 업데이트 설치가 취소되었습니다.';
+    }
+    shellUpdateInFlight = true;
+    try {
+      const msg = await invoke<string>('install_shell_update');
+      setTransientStatus(msg);
+      return msg;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      updateBanner.render({ kind: 'failed', message: msg });
+      return msg;
+    } finally {
+      shellUpdateInFlight = false;
+    }
+  };
 
   const updateBanner = new UpdateBanner(updateBannerMount, {
     onApplyNow: () => void updateController.applyNow(),
     onDismissLater: () => updateController.dismissLater(),
     onSaveAllAndApply: () => void updateController.saveAllAndApply(),
     onShowReleaseNotes: (version, notes) => infoModal.openReleaseNotes(version, notes),
+    onInstallShellUpdate: async () => {
+      if (shellUpdateInFlight) return;
+      try {
+        const res = await invoke<ShellUpdateInfo>('check_shell_update');
+        if (res.available) {
+          await runInstallShellUpdate();
+        } else if (res.checkFailed) {
+          updateBanner.render({ kind: 'failed', message: res.message });
+        } else {
+          setTransientStatus(res.message);
+          if (res.releasePageUrl) {
+            void openUrl(res.releasePageUrl).catch(() => {});
+          }
+        }
+      } catch (err) {
+        updateBanner.render({
+          kind: 'failed',
+          message: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
+    onRestartApp: async () => {
+      const dirtyTabs = tabManager.getDirtyTabs();
+      if (dirtyTabs.length > 0) {
+        const action = await unsavedModal.prompt(dirtyTabs, true);
+        if (action === 'cancel') return;
+        if (action === 'save') {
+          const savedAll = await tabManager.saveAllDirtyTabs();
+          if (!savedAll) return;
+        }
+      }
+      await persistSessionNow();
+      await invoke('restart_app');
+    },
     onOpenDownloadPage: (url) => {
       void openUrl(url).catch(() => {});
     },
@@ -195,8 +273,15 @@ async function bootstrap(): Promise<void> {
 
   settingsModal = new SettingsModal({
     onSaveSettings: async (next) => {
-      currentSettings = await invoke<AppSettings>('save_settings', { settings: next });
+      const normalized = normalizeAppSettings(next);
+      currentSettings = await invoke<AppSettings>('save_settings', { settings: normalized });
       info.settings = currentSettings;
+      themeManager.setMode(currentSettings.themeMode);
+      if (currentSettings.restoreSession === false) {
+        void invoke('save_session', { session: { openFiles: [], activeFile: null } }).catch(() => {});
+      } else {
+        void persistSessionNow();
+      }
     },
     onCheckUpdate: async () => {
       try {
@@ -209,6 +294,8 @@ async function bootstrap(): Promise<void> {
         return err instanceof Error ? err.message : String(err);
       }
     },
+    onCheckShellUpdate: async () => invoke<ShellUpdateInfo>('check_shell_update'),
+    onInstallShellUpdate: () => runInstallShellUpdate(),
     onRollback: async () => {
       try {
         const failedVer = info.bundleSource === 'downloaded' ? info.bundleVersion : undefined;
@@ -234,6 +321,47 @@ async function bootstrap(): Promise<void> {
   });
 
   const currentWindow = getCurrentWindow();
+
+  let sessionPersistTimer: ReturnType<typeof setTimeout> | null = null;
+  async function persistSessionNow(): Promise<void> {
+    if (!sessionSyncEnabled) return;
+    if (currentSettings.restoreSession === false) return;
+    const payload = buildCleanSessionSnapshot(
+      tabManager.getTabs(),
+      tabManager.getActiveTab()?.id ?? null
+    );
+    try {
+      await invoke<SessionState>('save_session', { session: payload });
+    } catch {
+      // Session save error must not block editing
+    }
+  }
+
+  function scheduleSessionPersist(): void {
+    if (!sessionSyncEnabled || currentSettings.restoreSession === false) return;
+    if (sessionPersistTimer) clearTimeout(sessionPersistTimer);
+    sessionPersistTimer = setTimeout(() => {
+      sessionPersistTimer = null;
+      void persistSessionNow();
+    }, 250);
+  }
+
+  const unlistenFns: Array<() => void> = [];
+
+  if (typeof currentWindow.theme === 'function') {
+    void currentWindow
+      .theme()
+      .then((t) => themeManager.setOsThemeHint(t))
+      .catch(() => {});
+  }
+  if (typeof currentWindow.onThemeChanged === 'function') {
+    void currentWindow
+      .onThemeChanged(({ payload }) => {
+        themeManager.setOsThemeHint(payload);
+      })
+      .then((unlisten) => unlistenFns.push(unlisten))
+      .catch(() => {});
+  }
 
   function renderAll(): void {
     const tabs = tabManager.getTabs();
@@ -272,6 +400,15 @@ async function bootstrap(): Promise<void> {
       }
     }
     isQuitting = true;
+    if (sessionPersistTimer) {
+      clearTimeout(sessionPersistTimer);
+      sessionPersistTimer = null;
+    }
+    await persistSessionNow();
+    for (const unlisten of unlistenFns) {
+      unlisten();
+    }
+    themeManager.dispose();
     updateController.dispose();
     await currentWindow.destroy();
     return true;
@@ -299,15 +436,54 @@ async function bootstrap(): Promise<void> {
     }
   });
 
-  await listen<OsOpenFilesPayload>('os-open-files', (ev) => {
-    if (ev.payload?.paths?.length) {
-      void tabManager.openFiles(ev.payload.paths);
-    }
-  });
+  unlistenFns.push(
+    await listen<OsOpenFilesPayload>('os-open-files', (ev) => {
+      if (ev.payload?.paths?.length) {
+        void tabManager.openFiles(ev.payload.paths);
+      }
+    })
+  );
 
-  await listen<BundleUpdateStatusEvent>('bundle-update-status', (ev) => {
-    updateController.handleBackendEvent(ev.payload);
-  });
+  unlistenFns.push(
+    await listen<BundleUpdateStatusEvent>('bundle-update-status', (ev) => {
+      updateController.handleBackendEvent(ev.payload);
+    })
+  );
+
+  unlistenFns.push(
+    await listen<ShellUpdateStatusEvent>('shell-update-status', (ev) => {
+      const p = ev.payload;
+      if (!p) return;
+      const bundlePhase = updateController.getPhase();
+      if (bundlePhase === 'CountdownApply' || bundlePhase === 'Reloading') {
+        return;
+      }
+      if (p.state === 'Downloading') {
+        updateBanner.render({
+          kind: 'shell-updating',
+          version: p.version || '',
+          progress: p.progress,
+          statusText: '업데이트를 다운로드하는 중...',
+        });
+      } else if (p.state === 'Installing') {
+        updateBanner.render({
+          kind: 'shell-updating',
+          version: p.version || '',
+          statusText: '업데이트를 설치하는 중...',
+        });
+      } else if (p.state === 'ReadyToRestart') {
+        updateBanner.render({
+          kind: 'shell-ready',
+          version: p.version || '',
+        });
+      } else if (p.state === 'Failed' && p.error) {
+        updateBanner.render({
+          kind: 'failed',
+          message: p.error,
+        });
+      }
+    })
+  );
 
   async function handleMenuAction(action: string, path?: string): Promise<void> {
     const active = tabManager.getActiveTab();
@@ -390,9 +566,11 @@ async function bootstrap(): Promise<void> {
     }
   }
 
-  await listen<MenuActionPayload>('native-menu-action', (ev) => {
-    void handleMenuAction(ev.payload.action, ev.payload.path);
-  });
+  unlistenFns.push(
+    await listen<MenuActionPayload>('native-menu-action', (ev) => {
+      void handleMenuAction(ev.payload.action, ev.payload.path);
+    })
+  );
 
   function dispatchShortcutKey(rawKey: string, shiftKey: boolean): boolean {
     const key = rawKey.toLowerCase();
@@ -448,9 +626,25 @@ async function bootstrap(): Promise<void> {
     await updateController.verifyStartupBundle(info.bundleVersion, info.bundleUrl);
   }
 
+  if (currentSettings.restoreSession !== false) {
+    try {
+      const session = await invoke<SessionState>('load_session');
+      if (session?.openFiles?.length) {
+        await tabManager.openFiles(session.openFiles);
+        if (session.activeFile && info.initialFiles.length === 0) {
+          await tabManager.activateTabByPath(session.activeFile);
+        }
+      }
+    } catch {
+      // Session restoration is best-effort on startup
+    }
+  }
   if (info.initialFiles.length > 0) {
     await tabManager.openFiles(info.initialFiles);
+    await tabManager.activateTabByPath(info.initialFiles[info.initialFiles.length - 1]);
   }
+  sessionSyncEnabled = true;
+  await persistSessionNow();
 }
 
 void bootstrap().catch((err) => {

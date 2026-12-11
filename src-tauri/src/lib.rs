@@ -2,6 +2,7 @@ pub mod bundle_updater;
 pub mod file_ops;
 pub mod local_server;
 pub mod menu;
+pub mod shell_updater;
 pub mod state;
 
 use bundle_updater::{
@@ -11,10 +12,11 @@ use bundle_updater::{
 
 use file_ops::{
     add_recent_file, clear_recent_files, create_blank_document, extract_doc_paths_from_args,
-    get_recent_files, normalize_recent_list, open_file_dialog, read_file_bytes, save_file_dialog,
-    write_file_atomic,
+    get_recent_files, load_session, normalize_recent_list, open_file_dialog, read_file_bytes,
+    save_file_dialog, save_session, write_file_atomic,
 };
 use serde::Serialize;
+use shell_updater::{check_shell_update, install_shell_update, restart_app};
 use state::{
     generate_session_token, load_json_or_default, resolve_initial_bundle, write_json_atomic,
     AppSettings, AppState, BootstrapInfo, RecentFileEntry,
@@ -117,6 +119,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             let handle = app.handle();
             let app_data_dir = handle
@@ -185,6 +188,7 @@ pub fn run() {
                 recent_files: Arc::new(RwLock::new(recent_files)),
                 initial_files: Arc::new(Mutex::new(initial_cli_files.clone())),
                 update_lock: Arc::new(tokio::sync::Mutex::new(())),
+                shell_update_lock: Arc::new(tokio::sync::Mutex::new(())),
                 settings_notify: Arc::new(Notify::new()),
             };
 
@@ -204,11 +208,16 @@ pub fn run() {
             get_recent_files,
             add_recent_file,
             clear_recent_files,
+            load_session,
+            save_session,
             check_bundle_update,
             switch_to_staged_bundle,
             mark_bundle_verified,
             rollback_bundle,
             reset_to_builtin_bundle,
+            check_shell_update,
+            install_shell_update,
+            restart_app,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Open HWP");

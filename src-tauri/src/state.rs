@@ -13,6 +13,14 @@ pub struct AppSettings {
     pub check_interval_hours: u32,
     pub notify_mode: String,
     pub channel: String,
+    #[serde(default = "default_theme_mode")]
+    pub theme_mode: String, // "system" | "light" | "dark"
+    #[serde(default = "default_true")]
+    pub restore_session: bool,
+}
+
+fn default_theme_mode() -> String {
+    "system".to_string()
 }
 
 impl Default for AppSettings {
@@ -22,8 +30,19 @@ impl Default for AppSettings {
             check_interval_hours: 6,
             notify_mode: "banner_and_os".to_string(),
             channel: "stable".to_string(),
+            theme_mode: default_theme_mode(),
+            restore_session: true,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionState {
+    #[serde(default)]
+    pub open_files: Vec<String>,
+    #[serde(default)]
+    pub active_file: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +127,7 @@ pub struct AppState {
     pub recent_files: Arc<RwLock<Vec<RecentFileEntry>>>,
     pub initial_files: Arc<Mutex<Vec<String>>>,
     pub update_lock: Arc<tokio::sync::Mutex<()>>,
+    pub shell_update_lock: Arc<tokio::sync::Mutex<()>>,
     pub settings_notify: Arc<Notify>,
 }
 
@@ -134,6 +154,10 @@ impl AppState {
 
     pub fn recent_files_path(&self) -> PathBuf {
         self.app_data_dir.join("recent-files.json")
+    }
+
+    pub fn session_path(&self) -> PathBuf {
+        self.app_data_dir.join("session.json")
     }
 
     pub async fn bundle_url(&self) -> String {
@@ -360,4 +384,26 @@ pub fn resolve_initial_bundle(
             needs_health_check: false,
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_app_settings_backward_compat_defaults() {
+        let legacy_json = r#"{
+            "autoUpdate": false,
+            "checkIntervalHours": 12,
+            "notifyMode": "banner_only",
+            "channel": "beta"
+        }"#;
+        let parsed: AppSettings = serde_json::from_str(legacy_json).unwrap();
+        assert!(!parsed.auto_update);
+        assert_eq!(parsed.check_interval_hours, 12);
+        assert_eq!(parsed.notify_mode, "banner_only");
+        assert_eq!(parsed.channel, "beta");
+        assert_eq!(parsed.theme_mode, "system");
+        assert!(parsed.restore_session);
+    }
 }

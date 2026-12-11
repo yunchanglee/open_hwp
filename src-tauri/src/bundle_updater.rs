@@ -1025,6 +1025,7 @@ mod tests {
             recent_files: Arc::new(RwLock::new(Vec::new())),
             initial_files: Arc::new(Mutex::new(Vec::new())),
             update_lock: Arc::new(tokio::sync::Mutex::new(())),
+            shell_update_lock: Arc::new(tokio::sync::Mutex::new(())),
             settings_notify: Arc::new(Notify::new()),
         }
     }

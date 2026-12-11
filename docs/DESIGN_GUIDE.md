@@ -37,8 +37,8 @@
 | `--oh-border` | `#E2E8F0` | `#334155` | 기본 1px 구분선 (탭 바, 상태바, 카드 테두리) |
 | `--oh-border-strong` | `#CBD5E1` | `#475569` | 입력 필드, 버튼 테두리 |
 | `--oh-text-primary` | `#0F172A` | `#F8FAFC` | 기본 본문, 활성 탭 파일명, 모달 제목 |
-| `--oh-text-secondary` | `#475569` | `#94A3B8` | 비활성 탭, 상태바 정보, 보조 설명 |
-| `--oh-text-muted` | `#64748B` | `#64748B` | 경로, 타임스탬프, 단축키 힌트 |
+| `--oh-text-secondary` | `#475569` | `#CBD5E1` | 비활성 탭, 상태바 정보, 보조 설명 |
+| `--oh-text-muted` | `#64748B` | `#94A3B8` | 경로, 타임스탬프, 단축키 힌트 |
 | `--oh-brand` | `#0F4C81` | `#38BDF8` | Primary 버튼, 활성 탭 상단 바, 포커스 링 |
 | `--oh-brand-hover` | `#0B3B66` | `#0EA5E9` | Primary 버튼 호버 |
 | `--oh-accent` | `#0D9488` | `#2DD4BF` | HWPX 뱃지, 엔진 정상 도트 |
@@ -141,7 +141,7 @@
 | **`WaitingDirty`** | Warning (`#FFFBEB` / `#B45309`) | 미저장 경고 아이콘 + `"미저장 문서를 저장하면 적용됩니다"` | `[모두 저장 후 적용]` (Amber) · `[다음 실행 시 적용]` (Ghost) |
 | **`Applied`** | Success (`#ECFDF5` / `#047857`) | 체크 아이콘 + 완료 문구 (5초 후 자동 닫힘) | `[변경 내용]` (Link) · `[×]` |
 | **`RolledBack`** | Danger (`#FEF2F2` / `#B91C1C`) | 롤백 경고 아이콘 + 복구된 버전 명시 | `[닫기]` |
-| **`ShellUpgradeRequired`** | Warning (`#FFFBEB` / `#B45309`) | 업그레이드 안내 아이콘 | `[다운로드 페이지]` · `[닫기]` |
+| **`ShellUpgradeRequired`** | Warning (`#FFFBEB` / `#B45309`) | 업그레이드 안내 아이콘 | `[업데이트 확인·설치]` (Amber) · `[다운로드 페이지]` (Ghost) · `[닫기]` |
 
 ---
 
@@ -179,8 +179,8 @@
   - 좌측 사이드바 (`180px`, `--oh-bg-surface-subtle`): `엔진 업데이트`, `엔진 상태 및 복구`, `글꼴 및 일반` 3개 메뉴.
   - 우측 콘텐츠 (`1fr`, 패딩 `24px`):
     - **엔진 업데이트**: 자동 업데이트 토글 스위치(`40×22px`), 확인 주기 드롭다운, 알림 방식 라디오, 업데이트 채널(`Stable`/`Beta`).
-    - **엔진 상태 및 복구**: 2×2 정보 그리드(Shell 버전 / 활성 `rhwp` 버전 / 설치 소스 / 마지막 확인 시각) + 액션 버튼 그룹(`[지금 업데이트 확인]`, `[이전 버전으로 롤백]`, 위험 톤 `[내장 번들로 초기화]`).
-    - **글꼴 및 일반**: 번들된 오픈소스 한글 폰트 목록(`Noto Sans KR`, `NanumMyeongjo`, `NanumGothicCoding` + `OFL 1.1` 배지) + `[최근 파일 목록 비우기]`.
+    - **엔진 상태 및 복구**: 2×2 정보 그리드(Shell 버전 / 활성 `rhwp` 버전 / 직전 정상 버전 / 마지막 확인 시각) + 액션 버튼 그룹(`[지금 업데이트 확인]`, `[앱 본체 업데이트 확인]`/`[앱 업데이트 설치]`, `[이전 버전으로 롤백]`, 위험 톤 `[내장 번들로 초기화]`).
+    - **글꼴 및 일반**: `화면 테마`(시스템 설정 따름/라이트/다크), `이전 세션 탭 자동 복원` 토글, 번들된 오픈소스 한글 폰트 목록(`Noto Sans KR`, `NanumMyeongjo`, `NanumGothicCoding` + `OFL 1.1` 배지), `[최근 파일 목록 비우기]`.
 - **UnsavedModal (`420px`)**:
   - 미저장 파일명(또는 복수 파일 리스트) 강조 + 하단 버튼 순서: 좌측 `[저장 안 함]` (Danger-Ghost), 우측 `[취소]` (Secondary) + `[저장]` (Primary).
 
@@ -203,11 +203,15 @@
 
 ```css
 :root {
+  color-scheme: light;
   /* Brand */
   --oh-brand: #0f4c81;
   --oh-brand-hover: #0b3b66;
   --oh-accent: #0d9488;
   --oh-accent-bright: #14b8a6;
+  --oh-on-brand: #ffffff;
+  --oh-on-accent: #ffffff;
+  --oh-on-dirty: #ffffff;
   --oh-gradient: linear-gradient(135deg, #0f4c81 0%, #0d7490 55%, #14b8a6 100%);
 
   /* Surfaces & Borders (Light) */
@@ -225,6 +229,8 @@
 
   /* Semantic Status */
   --oh-dirty: #d97706;
+  --oh-dirty-btn: #b45309;
+  --oh-chip-hwpx-bg: #0f766e;
   --oh-info-bg: #eff6ff;
   --oh-info-text: #1d4ed8;
   --oh-info-border: #bfdbfe;
@@ -259,9 +265,13 @@
 }
 
 [data-theme='dark'] {
+  color-scheme: dark;
   --oh-brand: #38bdf8;
   --oh-brand-hover: #0ea5e9;
   --oh-accent: #2dd4bf;
+  --oh-on-brand: #0f172a;
+  --oh-on-accent: #0f172a;
+  --oh-on-dirty: #0f172a;
 
   --oh-bg-app: #0f172a;
   --oh-bg-surface: #1e293b;
@@ -271,10 +281,12 @@
   --oh-border-strong: #475569;
 
   --oh-text-primary: #f8fafc;
-  --oh-text-secondary: #94a3b8;
-  --oh-text-muted: #64748b;
+  --oh-text-secondary: #cbd5e1;
+  --oh-text-muted: #94a3b8;
 
   --oh-dirty: #fbbf24;
+  --oh-dirty-btn: #fbbf24;
+  --oh-chip-hwpx-bg: #2dd4bf;
   --oh-info-bg: #172554;
   --oh-info-text: #93c5fd;
   --oh-info-border: #1e40af;

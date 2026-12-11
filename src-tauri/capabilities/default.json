@@ -9,6 +9,7 @@
     "core:window:allow-set-title",
     "dialog:default",
     "notification:default",
-    "opener:default"
+    "opener:default",
+    "updater:default"
   ]
 }

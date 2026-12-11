@@ -76,7 +76,11 @@ jobs:
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
           OPEN_HWP_MANIFEST_URL: https://github.com/${{ github.repository }}/releases/download/bundle-latest/bundle-manifest.json
+          OPEN_HWP_SHELL_UPDATER_URL: https://github.com/${{ github.repository }}/releases/latest/download/latest.json
+          OPEN_HWP_SHELL_RELEASES_URL: https://github.com/${{ github.repository }}/releases/latest
           NO_STRIP: '1'
         with:
           tagName: ${{ github.ref_name }}
@@ -84,6 +88,7 @@ jobs:
           releaseBody: 'Cross-platform Open HWP desktop release (Linux & Windows).'
           releaseDraft: true
           prerelease: false
+          includeUpdaterJson: true
 
       - name: Package & upload Windows portable zip
         if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')

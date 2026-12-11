@@ -1,5 +1,8 @@
 use crate::menu;
-use crate::state::{write_bytes_atomic, write_json_atomic, AppState, RecentFileEntry};
+use crate::state::{
+    load_json_or_default, write_bytes_atomic, write_json_atomic, AppState, RecentFileEntry,
+    SessionState,
+};
 use chrono::Utc;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -223,6 +226,64 @@ pub async fn clear_recent_files(
     Ok(Vec::new())
 }
 
+pub fn normalize_session_state(session: SessionState) -> SessionState {
+    let mut seen = std::collections::HashSet::new();
+    let mut open_files = Vec::new();
+    for raw in session.open_files {
+        let trimmed = raw.trim().to_string();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let path = Path::new(&trimmed);
+        let is_supported = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "hwp" | "hwpx"))
+            .unwrap_or(false);
+        if is_supported && path.is_file() && seen.insert(trimmed.clone()) {
+            open_files.push(trimmed);
+        }
+    }
+
+    let active_file = session
+        .active_file
+        .and_then(|a| {
+            let trimmed = a.trim().to_string();
+            if open_files.contains(&trimmed) {
+                Some(trimmed)
+            } else {
+                None
+            }
+        })
+        .or_else(|| open_files.first().cloned());
+
+    SessionState {
+        open_files,
+        active_file,
+    }
+}
+
+#[tauri::command]
+pub async fn load_session(state: State<'_, AppState>) -> Result<SessionState, String> {
+    let restore_enabled = state.settings.read().await.restore_session;
+    if !restore_enabled {
+        return Ok(SessionState::default());
+    }
+    let session_path = state.session_path();
+    let loaded: SessionState = load_json_or_default(&session_path);
+    Ok(normalize_session_state(loaded))
+}
+
+#[tauri::command]
+pub async fn save_session(
+    state: State<'_, AppState>,
+    session: SessionState,
+) -> Result<SessionState, String> {
+    let normalized = normalize_session_state(session);
+    write_json_atomic(&state.session_path(), &normalized)?;
+    Ok(normalized)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -295,5 +356,51 @@ mod tests {
         assert_eq!(extracted.len(), 2);
         assert!(extracted[0].ends_with("test.hwp"));
         assert!(extracted[1].ends_with("second.HWPX"));
+    }
+
+    #[test]
+    fn test_normalize_session_state_filters_missing_and_dups() {
+        let dir = tempdir().unwrap();
+        let doc1 = dir.path().join("first.hwpx");
+        let doc2 = dir.path().join("second.hwp");
+        let non_doc = dir.path().join("notes.txt");
+        fs::write(&doc1, b"hwpx").unwrap();
+        fs::write(&doc2, b"hwp").unwrap();
+        fs::write(&non_doc, b"txt").unwrap();
+
+        let normalized = normalize_session_state(SessionState {
+            open_files: vec![
+                doc1.to_string_lossy().into_owned(),
+                doc1.to_string_lossy().into_owned(),
+                dir.path()
+                    .join("missing.hwpx")
+                    .to_string_lossy()
+                    .into_owned(),
+                non_doc.to_string_lossy().into_owned(),
+                doc2.to_string_lossy().into_owned(),
+            ],
+            active_file: Some(doc2.to_string_lossy().into_owned()),
+        });
+
+        assert_eq!(
+            normalized.open_files,
+            vec![
+                doc1.to_string_lossy().into_owned(),
+                doc2.to_string_lossy().into_owned(),
+            ]
+        );
+        assert_eq!(
+            normalized.active_file,
+            Some(doc2.to_string_lossy().into_owned())
+        );
+
+        let fallback = normalize_session_state(SessionState {
+            open_files: vec![doc1.to_string_lossy().into_owned()],
+            active_file: Some("/nonexistent.hwpx".to_string()),
+        });
+        assert_eq!(
+            fallback.active_file,
+            Some(doc1.to_string_lossy().into_owned())
+        );
     }
 }

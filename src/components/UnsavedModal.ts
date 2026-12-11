@@ -16,6 +16,7 @@ export class UnsavedModal {
     window.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && this.resolver) {
         ev.preventDefault();
+        ev.stopImmediatePropagation();
         this.finish('cancel');
       }
     });
@@ -60,6 +61,7 @@ export class UnsavedModal {
       </div>
     `;
 
+    document.body.appendChild(this.backdropEl);
     this.backdropEl.classList.remove('hidden');
 
     const dialog = this.backdropEl.querySelector('[role="dialog"]') as HTMLElement;

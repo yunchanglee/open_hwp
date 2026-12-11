@@ -27,6 +27,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": true,
     "targets": ["appimage", "deb", "rpm", "nsis", "msi"],
     "category": "Productivity",
     "shortDescription": "Cross-platform HWP/HWPX desktop viewer and editor",
@@ -87,6 +88,14 @@
       "nsis": {
         "installerHooks": "windows/hooks.nsh"
       }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDk3NTIzOUQ2RTQxQTMyN0YKUldSL01ocmsxamxTbDluWkdOdmJMbU5HRE9KMWNxUGlDSTEyRzNEUnJFaDl3dE1tSmVwc1o1bDQK",
+      "endpoints": [
+        "https://github.com/openhwp/open_hwp/releases/latest/download/latest.json"
+      ]
     }
   }
 }

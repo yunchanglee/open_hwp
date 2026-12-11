@@ -198,6 +198,13 @@ export class TabManager {
     await this.activateTab(this.orderedIds[idx]);
   }
 
+  async activateTabByPath(filePath: string): Promise<boolean> {
+    const match = this.getTabs().find((t) => t.filePath === filePath);
+    if (!match) return false;
+    await this.activateTab(match.id);
+    return true;
+  }
+
   async saveTab(tabId: string, saveAs = false): Promise<boolean> {
     const rt = this.runtimes.get(tabId);
     if (!rt) return false;

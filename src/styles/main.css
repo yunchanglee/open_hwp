@@ -281,7 +281,7 @@ body,
   width: 120px;
   height: 5px;
   border-radius: 9999px;
-  background: rgba(29, 78, 216, 0.18);
+  background: color-mix(in srgb, currentColor 20%, transparent);
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -313,7 +313,7 @@ body,
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 9999px;
-  background: rgba(14, 116, 144, 0.16);
+  background: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 .banner-actions {
@@ -335,12 +335,12 @@ body,
 
 .b-btn-primary {
   background: var(--oh-brand);
-  color: #ffffff;
+  color: var(--oh-on-brand);
 }
 
 .b-btn-amber {
-  background: var(--oh-dirty);
-  color: #ffffff;
+  background: var(--oh-dirty-btn);
+  color: var(--oh-on-dirty);
 }
 
 .b-btn-ghost {
@@ -506,7 +506,7 @@ body,
 
 .btn-primary {
   background: var(--oh-brand);
-  color: #ffffff;
+  color: var(--oh-on-brand);
 }
 
 .btn-primary:hover {
@@ -539,6 +539,11 @@ body,
   padding: 1px 5px;
   border-radius: var(--oh-radius-sm);
   background: rgba(255, 255, 255, 0.18);
+}
+
+.btn-primary .kbd {
+  background: color-mix(in srgb, var(--oh-on-brand) 18%, transparent);
+  color: var(--oh-on-brand);
 }
 
 .btn-secondary .kbd {
@@ -658,17 +663,19 @@ body,
   font-weight: 700;
   padding: 1px 6px;
   border-radius: var(--oh-radius-sm);
-  color: #ffffff;
+  color: var(--oh-on-brand);
   flex-shrink: 0;
   text-transform: uppercase;
 }
 
 .chip-hwp {
   background: var(--oh-brand);
+  color: var(--oh-on-brand);
 }
 
 .chip-hwpx {
-  background: var(--oh-accent);
+  background: var(--oh-chip-hwpx-bg);
+  color: var(--oh-on-accent);
 }
 
 .recent-meta {
@@ -795,6 +802,10 @@ body,
   padding: 16px;
 }
 
+[data-testid='unsaved-modal-backdrop'] {
+  z-index: 120;
+}
+
 .modal-card {
   background: var(--oh-bg-surface);
   border: 1px solid var(--oh-border);
@@ -867,7 +878,7 @@ body,
 
 .snav-btn.active {
   background: var(--oh-brand);
-  color: #ffffff;
+  color: var(--oh-on-brand);
   font-weight: 600;
 }
 
@@ -966,6 +977,7 @@ body,
 }
 
 .toggle-switch[aria-checked='true']::after {
+  background: var(--oh-on-brand);
   transform: translateX(18px);
 }
 

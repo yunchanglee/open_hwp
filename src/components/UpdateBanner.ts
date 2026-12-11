@@ -7,6 +7,8 @@ export type UpdateBannerViewState =
   | { kind: 'applied'; version: string; releaseNotes?: string }
   | { kind: 'rolled-back'; failedVersion: string; restoredVersion: string }
   | { kind: 'shell-upgrade'; version: string; releasePageUrl: string }
+  | { kind: 'shell-updating'; version: string; progress?: number; statusText: string }
+  | { kind: 'shell-ready'; version: string }
   | { kind: 'failed'; message: string };
 
 export interface UpdateBannerCallbacks {
@@ -14,6 +16,8 @@ export interface UpdateBannerCallbacks {
   onDismissLater(): void;
   onSaveAllAndApply(): void;
   onShowReleaseNotes(version: string, releaseNotes?: string): void;
+  onInstallShellUpdate?(): void | Promise<void>;
+  onRestartApp?(): void | Promise<void>;
   onOpenDownloadPage(url: string): void;
   onCloseBanner(): void;
 }
@@ -146,12 +150,49 @@ export class UpdateBanner {
           <span>⬆️ <strong>rhwp v${escapeHtml(state.version)}</strong> 적용을 위해 Open HWP 앱 본체 업데이트가 필요합니다.</span>
         `;
         this.actionsEl.innerHTML = `
-          <button type="button" class="b-btn b-btn-amber" data-testid="banner-download-page">다운로드 페이지</button>
+          ${this.callbacks.onInstallShellUpdate ? '<button type="button" class="b-btn b-btn-amber" data-testid="banner-install-shell">업데이트 확인·설치</button>' : ''}
+          <button type="button" class="b-btn b-btn-ghost" data-testid="banner-download-page">다운로드 페이지</button>
           <button type="button" class="b-btn b-btn-ghost" data-testid="banner-close">닫기</button>
         `;
         this.actionsEl
+          .querySelector('[data-testid="banner-install-shell"]')
+          ?.addEventListener('click', (ev) => {
+            const btn = ev.currentTarget as HTMLButtonElement;
+            btn.disabled = true;
+            Promise.resolve(this.callbacks.onInstallShellUpdate?.()).finally(() => {
+              if (btn.isConnected) btn.disabled = false;
+            });
+          });
+        this.actionsEl
           .querySelector('[data-testid="banner-download-page"]')
           ?.addEventListener('click', () => this.callbacks.onOpenDownloadPage(state.releasePageUrl));
+        this.actionsEl
+          .querySelector('[data-testid="banner-close"]')
+          ?.addEventListener('click', () => this.callbacks.onCloseBanner());
+        break;
+      case 'shell-updating': {
+        this.bannerEl.className = 'update-banner banner-info';
+        const hasPct = typeof state.progress === 'number';
+        const pct = hasPct ? Math.max(0, Math.min(100, Math.round(state.progress!))) : 0;
+        this.leftEl.innerHTML = `
+          <span>⬇️ <strong>Open HWP${state.version ? ` v${escapeHtml(state.version)}` : ''}</strong> ${escapeHtml(state.statusText)}${hasPct ? ` (${pct}%)` : ''}</span>
+          <div class="banner-progress ${hasPct ? '' : 'banner-progress-indeterminate'}"><div class="banner-progress-fill"${hasPct ? ` style="width:${pct}%"` : ''}></div></div>
+        `;
+        this.actionsEl.innerHTML = '';
+        break;
+      }
+      case 'shell-ready':
+        this.bannerEl.className = 'update-banner banner-success';
+        this.leftEl.innerHTML = `
+          <span>✅ <strong>Open HWP v${escapeHtml(state.version)}</strong> 설치가 완료되었습니다. 앱을 재시작해 적용하세요.</span>
+        `;
+        this.actionsEl.innerHTML = `
+          ${this.callbacks.onRestartApp ? '<button type="button" class="b-btn b-btn-primary" data-testid="banner-restart-app">지금 재시작</button>' : ''}
+          <button type="button" class="b-btn b-btn-ghost" data-testid="banner-close">닫기</button>
+        `;
+        this.actionsEl
+          .querySelector('[data-testid="banner-restart-app"]')
+          ?.addEventListener('click', () => void this.callbacks.onRestartApp?.());
         this.actionsEl
           .querySelector('[data-testid="banner-close"]')
           ?.addEventListener('click', () => this.callbacks.onCloseBanner());

@@ -1,4 +1,4 @@
-import type { AppSettings, BootstrapInfo } from '../types/ipc';
+import type { AppSettings, BootstrapInfo, ShellUpdateInfo } from '../types/ipc';
 import { attachModalFocusTrap } from '../utils/modalFocus';
 
 export type SettingsTabKey = 'update' | 'status' | 'fonts';
@@ -6,6 +6,8 @@ export type SettingsTabKey = 'update' | 'status' | 'fonts';
 export interface SettingsModalCallbacks {
   onSaveSettings(settings: AppSettings): Promise<void>;
   onCheckUpdate(): Promise<string | void>;
+  onCheckShellUpdate?(): Promise<ShellUpdateInfo>;
+  onInstallShellUpdate?(): Promise<string | void>;
   onRollback(): Promise<string | void>;
   onResetBuiltin(): Promise<string | void>;
   onClearRecent(): Promise<void>;
@@ -18,6 +20,8 @@ export class SettingsModal {
   private settings!: AppSettings;
   private info!: BootstrapInfo;
   private statusActionMsg = '';
+  private availableShellVersion: string | null = null;
+  private shellBusy = false;
   private detachTrap: (() => void) | null = null;
   private previousFocusEl: HTMLElement | null = null;
 
@@ -34,6 +38,10 @@ export class SettingsModal {
 
     window.addEventListener('keydown', (ev) => {
       if (ev.key === 'Escape' && this.isOpen()) {
+        const unsavedOpen = document.querySelector(
+          '[data-testid="unsaved-modal-backdrop"]:not(.hidden)'
+        );
+        if (unsavedOpen) return;
         ev.preventDefault();
         this.close();
       }
@@ -47,9 +55,14 @@ export class SettingsModal {
   open(info: BootstrapInfo, settings: AppSettings, initialTab: SettingsTabKey = 'update'): void {
     this.previousFocusEl = document.activeElement as HTMLElement | null;
     this.info = info;
-    this.settings = { ...settings };
+    this.settings = {
+      ...settings,
+      themeMode: settings.themeMode || 'system',
+      restoreSession: settings.restoreSession ?? true,
+    };
     this.activeTab = initialTab;
     this.statusActionMsg = '';
+    this.availableShellVersion = null;
     this.render(true);
     this.backdropEl.classList.remove('hidden');
     const firstBtn = this.backdropEl.querySelector('.snav-btn.active') as HTMLElement | null;
@@ -204,6 +217,8 @@ export class SettingsModal {
         </div>
         <div style="display:flex;gap:8px;margin-top:16px;flex-wrap:wrap;">
           <button type="button" class="btn btn-primary" data-testid="btn-check-update">지금 업데이트 확인</button>
+          <button type="button" class="btn btn-secondary" data-testid="btn-check-shell-update" ${this.shellBusy ? 'disabled' : ''}>앱 본체 업데이트 확인</button>
+          ${this.availableShellVersion ? `<button type="button" class="btn btn-primary" data-testid="btn-install-shell-update" ${this.shellBusy ? 'disabled' : ''}>앱 업데이트 설치 (v${escapeHtml(this.availableShellVersion)})</button>` : ''}
           <button type="button" class="btn btn-secondary" data-testid="btn-rollback" ${canRollback ? '' : 'disabled'}>이전 버전으로 롤백</button>
           <button type="button" class="btn btn-danger-outline" data-testid="btn-reset-builtin">내장 번들로 초기화</button>
         </div>
@@ -211,7 +226,27 @@ export class SettingsModal {
       `;
     }
 
+    const themeMode = this.settings.themeMode || 'system';
+    const restoreSession = this.settings.restoreSession ?? true;
     return `
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">화면 테마</div>
+          <div class="setting-desc">OS 다크 모드 설정과 동기화하거나 수동으로 선택합니다.</div>
+        </div>
+        <select class="ctrl-select" data-testid="setting-theme-mode">
+          <option value="system" ${themeMode === 'system' ? 'selected' : ''}>시스템 설정 따름</option>
+          <option value="light" ${themeMode === 'light' ? 'selected' : ''}>라이트 모드</option>
+          <option value="dark" ${themeMode === 'dark' ? 'selected' : ''}>다크 모드</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="setting-label">이전 세션 탭 자동 복원</div>
+          <div class="setting-desc">앱을 다시 시작할 때 마지막으로 열려 있던 저장된 문서 탭을 복원합니다.</div>
+        </div>
+        <button type="button" role="switch" class="toggle-switch" data-testid="setting-restore-session" aria-checked="${restoreSession}" aria-label="이전 세션 탭 자동 복원"></button>
+      </div>
       <div class="setting-row">
         <div>
           <div class="setting-label">Noto Sans KR (Regular / Bold · WOFF2)</div>
@@ -243,6 +278,15 @@ export class SettingsModal {
     `;
   }
 
+  private async saveSettingsSafely(): Promise<void> {
+    try {
+      await this.callbacks.onSaveSettings(this.settings);
+    } catch (err) {
+      this.statusActionMsg = `설정 저장 실패: ${err instanceof Error ? err.message : String(err)}`;
+      this.render(false);
+    }
+  }
+
   private bindTabHandlers(): void {
     if (this.activeTab === 'update') {
       const toggle = this.backdropEl.querySelector('[data-testid="setting-auto-update"]') as HTMLButtonElement | null;
@@ -253,22 +297,22 @@ export class SettingsModal {
       toggle?.addEventListener('click', async () => {
         this.settings.autoUpdate = !this.settings.autoUpdate;
         toggle.setAttribute('aria-checked', String(this.settings.autoUpdate));
-        await this.callbacks.onSaveSettings(this.settings);
+        await this.saveSettingsSafely();
       });
       intervalSel?.addEventListener('change', async () => {
         this.settings.checkIntervalHours = Number(intervalSel.value);
-        await this.callbacks.onSaveSettings(this.settings);
+        await this.saveSettingsSafely();
       });
       notifyRadios.forEach((radio) => {
         radio.addEventListener('change', async () => {
           if (!radio.checked) return;
           this.settings.notifyMode = radio.value;
-          await this.callbacks.onSaveSettings(this.settings);
+          await this.saveSettingsSafely();
         });
       });
       channelSel?.addEventListener('change', async () => {
         this.settings.channel = channelSel.value;
-        await this.callbacks.onSaveSettings(this.settings);
+        await this.saveSettingsSafely();
       });
     } else if (this.activeTab === 'status') {
       this.backdropEl.querySelector('[data-testid="btn-check-update"]')?.addEventListener('click', async () => {
@@ -276,6 +320,39 @@ export class SettingsModal {
         this.render(false);
         const msg = await this.callbacks.onCheckUpdate();
         this.statusActionMsg = typeof msg === 'string' ? msg : '';
+        this.render(false);
+      });
+      this.backdropEl.querySelector('[data-testid="btn-check-shell-update"]')?.addEventListener('click', async () => {
+        if (!this.callbacks.onCheckShellUpdate || this.shellBusy) return;
+        this.shellBusy = true;
+        this.statusActionMsg = '앱 본체 업데이트를 확인하는 중...';
+        this.render(false);
+        try {
+          const res = await this.callbacks.onCheckShellUpdate();
+          this.availableShellVersion = res.available && res.version ? res.version : null;
+          this.statusActionMsg = res.message;
+        } catch (err) {
+          this.availableShellVersion = null;
+          this.statusActionMsg = err instanceof Error ? err.message : String(err);
+        } finally {
+          this.shellBusy = false;
+        }
+        this.render(false);
+      });
+      this.backdropEl.querySelector('[data-testid="btn-install-shell-update"]')?.addEventListener('click', async () => {
+        if (!this.callbacks.onInstallShellUpdate || this.shellBusy) return;
+        this.shellBusy = true;
+        this.statusActionMsg = '앱 본체 업데이트를 다운로드 및 설치하는 중...';
+        this.render(false);
+        try {
+          const msg = await this.callbacks.onInstallShellUpdate();
+          if (typeof msg === 'string' && msg.includes('완료')) {
+            this.availableShellVersion = null;
+          }
+          this.statusActionMsg = typeof msg === 'string' ? msg : '';
+        } finally {
+          this.shellBusy = false;
+        }
         this.render(false);
       });
       this.backdropEl.querySelector('[data-testid="btn-rollback"]')?.addEventListener('click', async () => {
@@ -289,6 +366,18 @@ export class SettingsModal {
         this.render(false);
       });
     } else if (this.activeTab === 'fonts') {
+      const themeSel = this.backdropEl.querySelector('[data-testid="setting-theme-mode"]') as HTMLSelectElement | null;
+      const restoreToggle = this.backdropEl.querySelector('[data-testid="setting-restore-session"]') as HTMLButtonElement | null;
+
+      themeSel?.addEventListener('change', async () => {
+        this.settings.themeMode = themeSel.value;
+        await this.saveSettingsSafely();
+      });
+      restoreToggle?.addEventListener('click', async () => {
+        this.settings.restoreSession = !(this.settings.restoreSession ?? true);
+        restoreToggle.setAttribute('aria-checked', String(this.settings.restoreSession));
+        await this.saveSettingsSafely();
+      });
       this.backdropEl.querySelector('[data-testid="btn-clear-recent"]')?.addEventListener('click', async () => {
         await this.callbacks.onClearRecent();
       });
