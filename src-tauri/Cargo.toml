@@ -1,6 +1,6 @@
 [package]
 name = "open-hwp"
-version = "0.1.0"
+version = "0.1.1"
 description = "Open HWP — Cross-platform HWP/HWPX desktop viewer & editor powered by rhwp"
 authors = ["Open HWP Contributors"]
 license = "MIT"
