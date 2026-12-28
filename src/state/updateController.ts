@@ -46,7 +46,7 @@ export class UpdateController {
   constructor(deps: UpdateControllerDeps) {
     this.deps = deps;
     this.countdownSeconds = deps.countdownSeconds ?? 5;
-    this.healthCheckTimeoutMs = deps.healthCheckTimeoutMs ?? 5000;
+    this.healthCheckTimeoutMs = deps.healthCheckTimeoutMs ?? 15000;
     this.appliedAutoHideMs = deps.appliedAutoHideMs ?? 5000;
   }
 

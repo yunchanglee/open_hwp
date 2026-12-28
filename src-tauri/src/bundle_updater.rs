@@ -487,9 +487,14 @@ where
         });
     }
 
-    let active_version = state.bundle_info.read().await.version.clone();
+    let (active_version, active_source) = {
+        let info = state.bundle_info.read().await;
+        (info.version.clone(), info.source.clone())
+    };
     let mut current_state: CurrentBundleState = load_json_or_default(&state.current_json_path());
-    if current_state.active_version.is_empty() {
+    if active_source == "builtin" {
+        current_state.active_version = String::new();
+    } else {
         current_state.active_version = active_version.clone();
     }
     current_state.last_checked_at = Some(Utc::now().to_rfc3339());
@@ -520,15 +525,40 @@ where
         });
     }
 
+    let effective_blocked: &[String] = if manual {
+        &[]
+    } else {
+        &current_state.blocked_versions
+    };
+
     let compat = check_version_compatibility(
         &manifest.latest.version,
         &active_version,
         &manifest.latest.min_shell_version,
         &state.shell_version,
-        &current_state.blocked_versions,
+        effective_blocked,
     )?;
 
-    if compat == "up-to-date" || compat == "blocked" {
+    if compat == "blocked" {
+        emit(BundleUpdateStatusEvent {
+            state: "Idle".to_string(),
+            version: Some(active_version),
+            progress: None,
+            release_notes: None,
+            error: None,
+            release_page_url: None,
+        });
+        return Ok(UpdateCheckResult {
+            status: "blocked".to_string(),
+            version: Some(manifest.latest.version.clone()),
+            message: Some(format!(
+                "이전 로딩 실패로 자동 업데이트가 보류된 버전(v{})입니다. 수동으로 다시 시도할 수 있습니다.",
+                manifest.latest.version
+            )),
+        });
+    }
+
+    if compat == "up-to-date" {
         emit(BundleUpdateStatusEvent {
             state: "Idle".to_string(),
             version: Some(active_version),
@@ -675,6 +705,9 @@ where
     }
 
     // Keep active_version and previous_version intact until actually switched or promoted on next launch
+    if manual {
+        current_state.blocked_versions.retain(|v| v != &new_ver);
+    }
     current_state.pending_version = Some(new_ver.clone());
     current_state.last_checked_at = Some(Utc::now().to_rfc3339());
     write_json_atomic(&state.current_json_path(), &current_state)?;
@@ -700,7 +733,6 @@ where
         release_page_url: None,
     });
 
-    let _ = manual;
     Ok(UpdateCheckResult {
         status: "ready-to-apply".to_string(),
         version: Some(new_ver),
@@ -796,6 +828,7 @@ pub async fn switch_to_staged_bundle(
     current.active_version = meta_ver.clone();
     current.previous_version = previous_version.clone();
     current.pending_version = None;
+    current.blocked_versions.retain(|v| v != &meta_ver);
     current.needs_health_check = true;
     write_json_atomic(&state.current_json_path(), &current)?;
 
@@ -1415,5 +1448,103 @@ mod tests {
         assert_eq!(updated_cur.active_version, "0.9.5");
         assert!(!updated_cur.needs_health_check);
         assert!(updated_cur.blocked_versions.contains(&"0.10.0".to_string()));
+    }
+
+    #[tokio::test]
+    async fn test_blocked_version_skips_auto_check_but_allows_manual_retry() {
+        let archive_bytes = Arc::new(create_test_tar_gz_bytes(&[
+            ("index.html", b"<html>v0.10.0</html>"),
+            ("rhwp_bg.wasm", b"\x00asm\x01\x00\x00\x00"),
+            (
+                "bundle-meta.json",
+                br#"{"version":"0.10.0","rhwpVersion":"0.10.0"}"#,
+            ),
+        ]));
+        let good_sha = hex::encode(Sha256::digest(&*archive_bytes));
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let base_url = format!("http://127.0.0.1:{}", port);
+
+        let archive_clone = archive_bytes.clone();
+        let good_sha_clone = good_sha.clone();
+        let base_clone = base_url.clone();
+
+        let router = Router::new()
+            .route(
+                "/bundle.tar.gz",
+                get(move || {
+                    let bytes = archive_clone.clone();
+                    async move {
+                        Response::builder()
+                            .status(StatusCode::OK)
+                            .header(header::CONTENT_LENGTH, bytes.len())
+                            .body(Body::from((*bytes).clone()))
+                            .unwrap()
+                    }
+                }),
+            )
+            .route(
+                "/manifest.json",
+                get(move || {
+                    let body = serde_json::json!({
+                        "schemaVersion": 1,
+                        "channel": "stable",
+                        "latest": {
+                            "version": "0.10.0",
+                            "rhwpVersion": "0.10.0",
+                            "minShellVersion": "0.1.0",
+                            "downloadUrl": format!("{}/bundle.tar.gz", base_clone),
+                            "sha256": good_sha_clone,
+                            "sizeBytes": archive_bytes.len()
+                        }
+                    });
+                    async move { axum::Json(body) }
+                }),
+            );
+
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+
+        let tmp = tempdir().unwrap();
+        let state = make_test_state(tmp.path());
+        let cur = CurrentBundleState {
+            active_version: "0.9.1".to_string(),
+            previous_version: None,
+            pending_version: None,
+            needs_health_check: false,
+            blocked_versions: vec!["0.10.0".to_string()],
+            last_checked_at: None,
+        };
+        write_json_atomic(&state.current_json_path(), &cur).unwrap();
+
+        let auto_res = run_update_check_with_emitter(
+            &state,
+            false,
+            Some(&format!("{}/manifest.json", base_url)),
+            Some(true),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(auto_res.status, "blocked");
+        let after_auto: CurrentBundleState = load_json_or_default(&state.current_json_path());
+        assert_eq!(after_auto.active_version, "");
+        assert!(after_auto.blocked_versions.contains(&"0.10.0".to_string()));
+
+        let manual_res = run_update_check_with_emitter(
+            &state,
+            true,
+            Some(&format!("{}/manifest.json", base_url)),
+            Some(true),
+            |_| {},
+        )
+        .await
+        .unwrap();
+        assert_eq!(manual_res.status, "ready-to-apply");
+        let after_manual: CurrentBundleState = load_json_or_default(&state.current_json_path());
+        assert_eq!(after_manual.pending_version.as_deref(), Some("0.10.0"));
+        assert!(!after_manual.blocked_versions.contains(&"0.10.0".to_string()));
     }
 }

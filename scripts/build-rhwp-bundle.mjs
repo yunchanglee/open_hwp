@@ -48,12 +48,15 @@ const BOOTSTRAP_SNIPPET = `${BOOTSTRAP_MARKER}
   }
   function notifyBootError(msg) {
     try {
+      var text = String(msg || 'Unknown bundle error');
+      if (/ResizeObserver loop/i.test(text)) return;
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'open-hwp:error', message: String(msg || 'Unknown bundle error') }, '*');
+        window.parent.postMessage({ type: 'open-hwp:error', message: text }, '*');
       }
     } catch (_) {}
   }
   window.addEventListener('error', function (ev) {
+    if (ev && ev.target && ev.target !== window) return;
     notifyBootError(ev && ev.message ? ev.message : 'Script error');
   });
   window.addEventListener('unhandledrejection', function (ev) {

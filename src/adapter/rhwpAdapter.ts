@@ -48,9 +48,18 @@ export class RealRhwpAdapter implements RhwpAdapter {
     });
 
     this.messageHandler = (ev: MessageEvent) => {
-      if (ev.data && typeof ev.data === 'object' && ev.data.type === 'open-hwp:error') {
-        bootErrorReject?.(new Error(String(ev.data.message || 'Bundle boot failed')));
+      if (!ev.data || typeof ev.data !== 'object' || ev.data.type !== 'open-hwp:error') {
+        return;
       }
+      const frame = container.querySelector('iframe');
+      if (!frame || ev.source !== frame.contentWindow) {
+        return;
+      }
+      const msg = String(ev.data.message || 'Bundle boot failed');
+      if (/ResizeObserver loop/i.test(msg)) {
+        return;
+      }
+      bootErrorReject?.(new Error(msg));
     };
     window.addEventListener('message', this.messageHandler);
 
@@ -68,11 +77,15 @@ export class RealRhwpAdapter implements RhwpAdapter {
           toolbar: true,
           statusbar: false,
         },
-        handshakeTimeoutMs: Math.min(options.timeoutMs, 8000),
+        handshakeTimeoutMs: options.timeoutMs,
         requestTimeoutMs: Math.max(options.timeoutMs, 20000),
       });
 
       const editor = await Promise.race([studioPromise, timeoutPromise, bootErrorPromise]);
+      if (this.messageHandler) {
+        window.removeEventListener('message', this.messageHandler);
+        this.messageHandler = null;
+      }
       this.editor = editor;
       this.lastDirty = false;
       this.startDirtyMonitor();

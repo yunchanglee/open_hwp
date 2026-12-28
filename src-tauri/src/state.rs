@@ -1,4 +1,5 @@
 use rand::RngCore;
+use semver::Version;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Write;
@@ -279,8 +280,20 @@ fn has_wasm_file(dir: &Path) -> bool {
     false
 }
 
+fn parse_semver(raw: &str) -> Option<Version> {
+    Version::parse(raw.trim().trim_start_matches('v')).ok()
+}
+
+fn is_builtin_newer(builtin_ver: &str, candidate_ver: &str) -> bool {
+    match (parse_semver(builtin_ver), parse_semver(candidate_ver)) {
+        (Some(b), Some(c)) => b > c,
+        _ => false,
+    }
+}
+
 /// Resolve the active bundle directory at startup, promoting any deferred pending_version
 /// with health-check flag, or falling back from active -> previous -> builtin.
+/// Also clears stale active/previous/blocked entries when the shipped builtin bundle supersedes them.
 pub fn resolve_initial_bundle(
     bundles_dir: &Path,
     builtin_bundle_dir: &Path,
@@ -291,8 +304,24 @@ pub fn resolve_initial_bundle(
         .and_then(|b| serde_json::from_slice(&b).ok());
 
     let releases_dir = bundles_dir.join("releases");
+    let builtin_ver = read_bundle_meta(builtin_bundle_dir)
+        .map(|m| m.version)
+        .unwrap_or_else(|| "0.0.0".to_string());
 
     if let Some(ref mut cur) = current {
+        let mut dirty = false;
+
+        let prev_blocked_len = cur.blocked_versions.len();
+        cur.blocked_versions.retain(|blocked| {
+            match (parse_semver(&builtin_ver), parse_semver(blocked)) {
+                (Some(b), Some(bl)) => bl > b,
+                _ => blocked != &builtin_ver,
+            }
+        });
+        if cur.blocked_versions.len() != prev_blocked_len {
+            dirty = true;
+        }
+
         if let Some(pending) = cur.pending_version.take() {
             if !cur.blocked_versions.iter().any(|b| b == &pending) {
                 let candidate = releases_dir.join(&pending);
@@ -308,23 +337,25 @@ pub fn resolve_initial_bundle(
                     let ver = read_bundle_meta(&candidate)
                         .map(|m| m.version)
                         .unwrap_or(pending);
-                    cur.active_version = ver.clone();
-                    cur.previous_version = prev.clone();
-                    cur.needs_health_check = true;
-                    let _ = write_json_atomic(&current_path, cur);
-                    return (
-                        candidate,
-                        ActiveBundleInfo {
-                            version: ver,
-                            source: "downloaded".to_string(),
-                            previous_version: prev,
-                            last_checked_at: cur.last_checked_at.clone(),
-                            needs_health_check: true,
-                        },
-                    );
+                    if !is_builtin_newer(&builtin_ver, &ver) {
+                        cur.active_version = ver.clone();
+                        cur.previous_version = prev.clone();
+                        cur.needs_health_check = true;
+                        let _ = write_json_atomic(&current_path, cur);
+                        return (
+                            candidate,
+                            ActiveBundleInfo {
+                                version: ver,
+                                source: "downloaded".to_string(),
+                                previous_version: prev,
+                                last_checked_at: cur.last_checked_at.clone(),
+                                needs_health_check: true,
+                            },
+                        );
+                    }
                 }
             }
-            let _ = write_json_atomic(&current_path, cur);
+            dirty = true;
         }
 
         if !cur.active_version.is_empty() {
@@ -333,46 +364,67 @@ pub fn resolve_initial_bundle(
                 let ver = read_bundle_meta(&candidate)
                     .map(|m| m.version)
                     .unwrap_or_else(|| cur.active_version.clone());
-                let valid_prev = cur
-                    .previous_version
-                    .clone()
-                    .filter(|p| is_valid_bundle_dir(&releases_dir.join(p)));
-                return (
-                    candidate,
-                    ActiveBundleInfo {
-                        version: ver,
-                        source: "downloaded".to_string(),
-                        previous_version: valid_prev,
-                        last_checked_at: cur.last_checked_at.clone(),
-                        needs_health_check: cur.needs_health_check,
-                    },
-                );
+                if !is_builtin_newer(&builtin_ver, &ver) {
+                    let valid_prev = cur
+                        .previous_version
+                        .clone()
+                        .filter(|p| is_valid_bundle_dir(&releases_dir.join(p)));
+                    if valid_prev != cur.previous_version {
+                        cur.previous_version = valid_prev.clone();
+                        dirty = true;
+                    }
+                    if dirty {
+                        let _ = write_json_atomic(&current_path, cur);
+                    }
+                    return (
+                        candidate,
+                        ActiveBundleInfo {
+                            version: ver,
+                            source: "downloaded".to_string(),
+                            previous_version: valid_prev,
+                            last_checked_at: cur.last_checked_at.clone(),
+                            needs_health_check: cur.needs_health_check,
+                        },
+                    );
+                }
             }
+            cur.active_version = String::new();
+            cur.previous_version = None;
+            cur.needs_health_check = false;
+            dirty = true;
         }
 
-        if let Some(ref prev) = cur.previous_version {
-            let prev_dir = releases_dir.join(prev);
+        if let Some(prev) = cur.previous_version.clone() {
+            let prev_dir = releases_dir.join(&prev);
             if is_valid_bundle_dir(&prev_dir) {
                 let ver = read_bundle_meta(&prev_dir)
                     .map(|m| m.version)
                     .unwrap_or_else(|| prev.clone());
-                return (
-                    prev_dir,
-                    ActiveBundleInfo {
-                        version: ver,
-                        source: "downloaded".to_string(),
-                        previous_version: None,
-                        last_checked_at: cur.last_checked_at.clone(),
-                        needs_health_check: false,
-                    },
-                );
+                if !is_builtin_newer(&builtin_ver, &ver) {
+                    cur.active_version = ver.clone();
+                    cur.previous_version = None;
+                    cur.needs_health_check = false;
+                    let _ = write_json_atomic(&current_path, cur);
+                    return (
+                        prev_dir,
+                        ActiveBundleInfo {
+                            version: ver,
+                            source: "downloaded".to_string(),
+                            previous_version: None,
+                            last_checked_at: cur.last_checked_at.clone(),
+                            needs_health_check: false,
+                        },
+                    );
+                }
             }
+            cur.previous_version = None;
+            dirty = true;
+        }
+
+        if dirty {
+            let _ = write_json_atomic(&current_path, cur);
         }
     }
-
-    let builtin_ver = read_bundle_meta(builtin_bundle_dir)
-        .map(|m| m.version)
-        .unwrap_or_else(|| "0.0.0".to_string());
 
     (
         builtin_bundle_dir.to_path_buf(),
@@ -389,6 +441,7 @@ pub fn resolve_initial_bundle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
 
     #[test]
     fn test_app_settings_backward_compat_defaults() {
@@ -405,5 +458,42 @@ mod tests {
         assert_eq!(parsed.channel, "beta");
         assert_eq!(parsed.theme_mode, "system");
         assert!(parsed.restore_session);
+    }
+
+    #[test]
+    fn test_resolve_initial_bundle_clears_stale_active_and_unblocks_builtin_version() {
+        let tmp = tempdir().unwrap();
+        let bundles_dir = tmp.path().join("bundles");
+        let builtin_dir = tmp.path().join("builtin");
+        fs::create_dir_all(bundles_dir.join("releases")).unwrap();
+        fs::create_dir_all(&builtin_dir).unwrap();
+        fs::write(builtin_dir.join("index.html"), b"builtin-0.9.3").unwrap();
+        fs::write(builtin_dir.join("r.wasm"), b"wasm").unwrap();
+        fs::write(
+            builtin_dir.join("bundle-meta.json"),
+            br#"{"version":"0.9.3","rhwpVersion":"0.9.3"}"#,
+        )
+        .unwrap();
+
+        let stale = CurrentBundleState {
+            active_version: "0.9.2".to_string(),
+            previous_version: None,
+            pending_version: None,
+            needs_health_check: true,
+            blocked_versions: vec!["0.9.3".to_string(), "0.9.4".to_string()],
+            last_checked_at: None,
+        };
+        write_json_atomic(&bundles_dir.join("current.json"), &stale).unwrap();
+
+        let (dir, info) = resolve_initial_bundle(&bundles_dir, &builtin_dir);
+        assert_eq!(dir, builtin_dir);
+        assert_eq!(info.source, "builtin");
+        assert_eq!(info.version, "0.9.3");
+        assert!(!info.needs_health_check);
+
+        let updated: CurrentBundleState = load_json_or_default(&bundles_dir.join("current.json"));
+        assert_eq!(updated.active_version, "");
+        assert!(!updated.needs_health_check);
+        assert_eq!(updated.blocked_versions, vec!["0.9.4".to_string()]);
     }
 }

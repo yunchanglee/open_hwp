@@ -81,7 +81,7 @@ describe('UpdateController', () => {
     expect(switchToStagedBundle).toHaveBeenCalledWith('0.10.0');
     expect(reloadTabsWithBundle).toHaveBeenCalledWith(
       'http://127.0.0.1:9999/tok/releases/0.10.0/index.html',
-      5000,
+      15000,
       '0.10.0'
     );
     expect(controller.getPhase()).toBe('Applied');
@@ -124,9 +124,9 @@ describe('UpdateController', () => {
     expect(controller.getPhase()).toBe('Applied');
   });
 
-  it('automatically rolls back when new bundle fails 5s healthcheck', async () => {
+  it('automatically rolls back when new bundle fails 15s healthcheck', async () => {
     reloadTabsWithBundle
-      .mockRejectedValueOnce(new Error('rhwp engine ready timeout after 5000ms'))
+      .mockRejectedValueOnce(new Error('rhwp engine ready timeout after 15000ms'))
       .mockResolvedValueOnce(undefined);
 
     controller.handleBackendEvent({ state: 'ReadyToApply', version: '0.10.0' });

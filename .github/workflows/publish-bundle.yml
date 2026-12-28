@@ -41,12 +41,26 @@ jobs:
           STUDIO_INDEX_HASH=$(curl -fsSL https://edwardkim.github.io/rhwp/index.html | sha256sum | cut -c1-12)
           echo "studio_hash=${STUDIO_INDEX_HASH}" >> "$GITHUB_OUTPUT"
 
+          UPSTREAM_RELEASE_VER=$(curl -fsSL https://api.github.com/repos/edwardkim/rhwp/releases/latest \
+            | node -e "const d=require('fs').readFileSync(0,'utf8').trim(); if(!d){process.exit(0);} try{console.log((JSON.parse(d).tag_name||'').replace(/^v/,''));}catch{}" || true)
+          echo "upstream_release_ver=${UPSTREAM_RELEASE_VER}" >> "$GITHUB_OUTPUT"
+
           PREV_MANIFEST=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/download/bundle-latest/bundle-manifest.json" || true)
           PREV_VER=$(echo "$PREV_MANIFEST" | node -e "const d=require('fs').readFileSync(0,'utf8').trim(); if(!d){process.exit(0);} try{console.log(JSON.parse(d).latest?.version||'');}catch{}" || true)
           PREV_COMMIT=$(echo "$PREV_MANIFEST" | node -e "const d=require('fs').readFileSync(0,'utf8').trim(); if(!d){process.exit(0);} try{console.log(JSON.parse(d).latest?.sourceCommit||'');}catch{}" || true)
 
-          if [ "$FORCE_BUILD" = "true" ] || [ "$PREV_VER" != "$RHWP_VER" ] || [ "$PREV_COMMIT" != "pages-${STUDIO_INDEX_HASH}" ]; then
+          if [ "$FORCE_BUILD" = "true" ]; then
             echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PREV_VER" != "$RHWP_VER" ]; then
+            echo "should_publish=true" >> "$GITHUB_OUTPUT"
+          elif [ "$PREV_COMMIT" != "pages-${STUDIO_INDEX_HASH}" ]; then
+            # Avoid overwriting bundle-v${RHWP_VER} when GitHub Pages updated before npm @rhwp/editor
+            if [ -n "$UPSTREAM_RELEASE_VER" ] && [ "$UPSTREAM_RELEASE_VER" != "$RHWP_VER" ]; then
+              echo "Skipping publish: upstream rhwp release v${UPSTREAM_RELEASE_VER} does not yet match npm @rhwp/editor ${RHWP_VER}"
+              echo "should_publish=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "should_publish=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "should_publish=false" >> "$GITHUB_OUTPUT"
           fi
@@ -74,6 +88,7 @@ jobs:
         with:
           tag_name: bundle-v${{ steps.check.outputs.rhwp_version }}
           name: Runtime Bundle v${{ steps.check.outputs.rhwp_version }}
+          make_latest: "false"
           files: |
             dist-bundle/rhwp-bundle-${{ steps.check.outputs.rhwp_version }}.tar.gz
             dist-bundle/bundle-manifest.json
@@ -84,6 +99,7 @@ jobs:
         with:
           tag_name: bundle-latest
           name: Runtime Bundle Latest (v${{ steps.check.outputs.rhwp_version }})
+          make_latest: "false"
           files: |
             dist-bundle/rhwp-bundle-${{ steps.check.outputs.rhwp_version }}.tar.gz
             dist-bundle/bundle-manifest.json
